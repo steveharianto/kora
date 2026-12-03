@@ -181,7 +181,9 @@ export default function AvailabilityModal({
   const [availPrev, setAvailPrev] = useState<Record<string, boolean>>({});
   const [availCurrent, setAvailCurrent] = useState<Record<string, boolean>>({});
   const [availNext, setAvailNext] = useState<Record<string, boolean>>({});
-  const [loading, setLoading] = useState(false);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const fetchKey = `${sku}:${year}:${month}`;
+  const loading = isOpen && loadedKey !== fetchKey;
   const [eventStart, setEventStart] = useState<string | null>(null);
   const [eventEnd, setEventEnd] = useState<string | null>(null);
   const [desiredExtraDays, setDesiredExtraDays] = useState(0);
@@ -193,7 +195,10 @@ export default function AvailabilityModal({
   const [rangeError, setRangeError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setLoadedKey(null);
+      return;
+    }
     setEventStart(null);
     setEventEnd(null);
     setDesiredExtraDays(0);
@@ -223,9 +228,9 @@ export default function AvailabilityModal({
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
-    setLoading(true);
     const prev = prevMonth(year, month);
     const next = nextMonth(year, month);
+    const activeKey = `${sku}:${year}:${month}`;
     (async () => {
       const [a0, a1, a2] = await Promise.all([
         getSkuAvailabilityMap(sku, prev.y, prev.m),
@@ -236,7 +241,7 @@ export default function AvailabilityModal({
         setAvailPrev(a0);
         setAvailCurrent(a1);
         setAvailNext(a2);
-        setLoading(false);
+        setLoadedKey(activeKey);
       }
     })();
     return () => {
@@ -279,12 +284,13 @@ export default function AvailabilityModal({
 
   const isSelectable = useCallback(
     (dateStr: string) => {
+      if (loading) return false;
       if (dateStr < todayISO) return false;
       if (dateStr < earliestEventStart) return false;
       if (availability[dateStr] === false) return false;
       return true;
     },
-    [todayISO, earliestEventStart, availability],
+    [loading, todayISO, earliestEventStart, availability],
   );
 
   const validateRange = useCallback(
@@ -544,7 +550,10 @@ export default function AvailabilityModal({
         aria-hidden
       />
       <div className="fixed inset-0 z-50 flex items-start justify-center p-4 sm:p-8 overflow-y-auto">
-        <div className="bg-store-bg w-full max-w-[1100px] my-8 relative">
+        <div
+          aria-busy={loading}
+          className="bg-store-bg w-full max-w-[1100px] my-8 relative"
+        >
           <button
             type="button"
             onClick={onClose}
@@ -1025,7 +1034,7 @@ export default function AvailabilityModal({
             </button>
           </div>
           {loading && (
-            <div className="absolute inset-0 bg-store-bg/40 backdrop-blur-[1px] flex items-center justify-center pointer-events-none" />
+            <div className="absolute inset-0 z-[5] bg-store-bg/40 backdrop-blur-[1px] flex items-center justify-center cursor-wait" />
           )}
         </div>
       </div>
