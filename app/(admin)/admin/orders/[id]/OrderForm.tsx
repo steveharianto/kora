@@ -26,6 +26,7 @@ import { createCustomer } from "@/app/actions/customers";
 import { dispatchOrderViaBiteship } from "@/app/actions/biteship";
 import { formatRupiah } from "@/lib/utils";
 import { resolveAddOnPrice } from "@/lib/pricing";
+import { resolveDeliveryLead } from "@/lib/shipping";
 import RupiahInput from "@/components/RupiahInput";
 import AddressMapPicker from "@/components/AddressMapPicker";
 import NotificationPicker from "@/components/admin/NotificationPicker";
@@ -397,16 +398,12 @@ export default function OrderForm({
 
   const leadTimeDays = useMemo(() => {
     if (isSelfPickup) return 0;
-    if (!formData.postal_code) return 1;
-    const prefix2 = formData.postal_code.slice(0, 2);
-    const match = deliveryLeadTimes.find((lead: any) => {
-      if (lead.prefix.includes("-")) {
-        const [s, e] = lead.prefix.replace("xxx", "").split("-");
-        return prefix2 >= s && prefix2 <= e;
-      }
-      return lead.prefix.startsWith(prefix2);
-    });
-    return match ? Number(match.days) : 1;
+    const resolved = resolveDeliveryLead(
+      formData.postal_code,
+      deliveryLeadTimes,
+    );
+    // Ship 1 day before event (H-1 arrival) minus courier transit + safety buffer
+    return 1 + (resolved?.totalTransitDays ?? 1);
   }, [formData.postal_code, deliveryLeadTimes, isSelfPickup]);
 
   const recomputeDates = (
@@ -423,18 +420,10 @@ export default function OrderForm({
       return { pickup_date: "", return_date: "" };
     }
 
-    let leadDays = 0;
-    if (!selfPickup && postalCode) {
-      const prefix2 = postalCode.slice(0, 2);
-      const match = deliveryLeadTimes.find((lead: any) => {
-        if (lead.prefix.includes("-")) {
-          const [s, e] = lead.prefix.replace("xxx", "").split("-");
-          return prefix2 >= s && prefix2 <= e;
-        }
-        return lead.prefix.startsWith(prefix2);
-      });
-      leadDays = match ? Number(match.days) : 1;
-    }
+    const resolved = selfPickup
+      ? null
+      : resolveDeliveryLead(postalCode, deliveryLeadTimes);
+    const leadDays = selfPickup ? 0 : 1 + (resolved?.totalTransitDays ?? 1);
 
     const pickupD = new Date(eventDate);
     pickupD.setDate(pickupD.getDate() - leadDays);
@@ -1239,7 +1228,7 @@ export default function OrderForm({
                   <p className="text-[10px] text-muted mt-1 leading-tight">
                     {isSelfPickup
                       ? "= Event Date (showroom pickup)"
-                      : `= Event Date − ${leadTimeDays} day${leadTimeDays === 1 ? "" : "s"} courier lead`}
+                      : `= Event Date − ${leadTimeDays} day${leadTimeDays === 1 ? "" : "s"} (H-1 arrival + courier & buffer)`}
                   </p>
                 )}
               </div>

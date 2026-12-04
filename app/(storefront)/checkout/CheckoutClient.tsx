@@ -17,6 +17,7 @@ import {
   createXenditInvoiceForOrder,
 } from "@/app/actions/checkout";
 import type { CustomerSession } from "@/app/actions/customerAuth";
+import { resolveDeliveryLead, type DeliveryLeadTime } from "@/lib/shipping";
 import { getPromoDiscountPercent, normalizePromoCode } from "@/lib/promo";
 import { formatRupiah } from "@/lib/utils";
 
@@ -31,16 +32,10 @@ interface Address {
   is_default: boolean;
 }
 
-interface LeadTime {
-  prefix: string;
-  region: string;
-  days: number;
-}
-
 interface Props {
   customer: CustomerSession;
   addresses: Address[];
-  deliveryLeadTimes: LeadTime[];
+  deliveryLeadTimes: DeliveryLeadTime[];
 }
 
 type CourierTier = "same-day" | "next-day" | "regular";
@@ -135,10 +130,21 @@ export default function CheckoutClient({
     [addresses, addressId],
   );
 
-  const pickupDate = useMemo(
+  const resolvedLead = useMemo(
+    () => resolveDeliveryLead(selectedAddress?.postal_code, deliveryLeadTimes),
+    [selectedAddress, deliveryLeadTimes],
+  );
+
+  const arrivalDate = useMemo(
     () => (eventStartDate ? addDays(eventStartDate, -1) : ""),
     [eventStartDate],
   );
+
+  const pickupDate = useMemo(() => {
+    if (!arrivalDate) return "";
+    return addDays(arrivalDate, -(resolvedLead?.totalTransitDays ?? 1));
+  }, [arrivalDate, resolvedLead]);
+
   const returnDate = useMemo(() => {
     if (!eventStartDate || eventDays < 1) return "";
     const eventEnd = addDays(eventStartDate, eventDays - 1);
@@ -146,24 +152,9 @@ export default function CheckoutClient({
   }, [eventStartDate, eventDays]);
 
   const minEventStart = useMemo(() => {
-    const p2 = (selectedAddress?.postal_code || "").slice(0, 2);
-    let leadDays = 0;
-    if (p2) {
-      const match = deliveryLeadTimes.find((lt) => {
-        if (lt.prefix.includes("-")) {
-          const [s, e] = lt.prefix.replace("xxx", "").split("-");
-          return p2 >= s && p2 <= e;
-        }
-        return lt.prefix.startsWith(p2);
-      });
-      if (match) leadDays = Number(match.days);
-      else {
-        const other = deliveryLeadTimes.find((l) => l.prefix === "other");
-        if (other) leadDays = Number(other.days);
-      }
-    }
-    return addDays(todayISO(), 3 + leadDays + 1);
-  }, [selectedAddress, deliveryLeadTimes]);
+    const transit = resolvedLead ? resolvedLead.totalTransitDays : 0;
+    return addDays(todayISO(), 3 + transit + 1);
+  }, [resolvedLead]);
 
   const subtotal = useMemo(() => rentalCartSubtotal(cart), [cart]);
 
@@ -445,11 +436,17 @@ export default function CheckoutClient({
               </div>
 
               <div className="mt-5 p-4 bg-[#F1EFE1] border border-store-border">
-                <div className="grid grid-cols-2 gap-3 text-[12px]">
+                <div className="grid grid-cols-3 gap-3 text-[12px]">
                   <div>
-                    <p className="text-store-fg-muted">Pickup / Send</p>
+                    <p className="text-store-fg-muted">Ships</p>
                     <p className="text-store-fg font-medium">
                       {pickupDate ? fmtShortDate(pickupDate) : "—"}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-store-fg-muted">Arrives</p>
+                    <p className="text-store-fg font-medium">
+                      {arrivalDate ? fmtShortDate(arrivalDate) : "—"}
                     </p>
                   </div>
                   <div>

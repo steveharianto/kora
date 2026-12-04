@@ -185,6 +185,7 @@ export interface ProductDetailLeadTime {
   prefix: string;
   region: string;
   days: number;
+  buffer_days?: number;
 }
 
 export interface ProductDetailPayload {

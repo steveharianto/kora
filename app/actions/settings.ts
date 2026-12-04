@@ -42,6 +42,7 @@ export async function saveAppSetting(key: string, value: any) {
   revalidatePath("/admin/settings");
   revalidateTag("settings", "max");
   if (key === "rental_rules") revalidateTag("rental-rules", "max");
+  if (key === "shipping") revalidateTag("items", "max");
   return { success: true };
 }
 

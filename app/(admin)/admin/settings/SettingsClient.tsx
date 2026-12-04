@@ -14,6 +14,7 @@ import { formatRupiah } from "@/lib/utils";
 import { Lock, X } from "lucide-react";
 import RupiahInput from "@/components/RupiahInput";
 import AddressMapPicker from "@/components/AddressMapPicker";
+import { defaultBufferForDays } from "@/lib/shipping";
 import {
   DAY_ORDER,
   DAY_LABEL,
@@ -1003,6 +1004,102 @@ export default function SettingsClient({
                 </code>
                 . Blank or invalid lines are ignored on save.
               </p>
+            </div>
+          </div>
+
+          <div className="bg-card border border-line rounded-[10px] p-5">
+            <h3 className="font-serif text-[18px] font-normal mb-1">
+              Delivery lead times &amp; safety buffer
+            </h3>
+            <p className="text-muted text-[12.5px] mb-4">
+              Used to block last-minute event dates on the calendar and compute
+              when KORA must ship so courier delays don&apos;t miss the event.
+            </p>
+            <div className="overflow-x-auto">
+              <table className="w-full text-[13px] border-collapse">
+                <thead>
+                  <tr className="text-[10.5px] uppercase tracking-wider text-muted border-b border-line text-left">
+                    <th className="pb-2 font-medium">Region</th>
+                    <th className="pb-2 font-medium">Prefix</th>
+                    <th className="pb-2 font-medium text-right">
+                      Courier (days)
+                    </th>
+                    <th className="pb-2 font-medium text-right">
+                      Safety Buffer (days)
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F6F4EF]">
+                  {(shipping.delivery_lead_times || []).map(
+                    (row: any, i: number) => {
+                      const daysVal = Number(row.days) || 0;
+                      const bufferVal =
+                        row.buffer_days !== undefined &&
+                        row.buffer_days !== null
+                          ? Number(row.buffer_days)
+                          : defaultBufferForDays(daysVal);
+                      return (
+                        <tr key={`${row.prefix}-${i}`}>
+                          <td className="py-2 pr-3 text-ink">{row.region}</td>
+                          <td className="py-2 pr-3 font-mono text-xs text-muted">
+                            {row.prefix}
+                          </td>
+                          <td className="py-2 pl-2 text-right">
+                            <input
+                              type="number"
+                              min={0}
+                              disabled={!isSuperAdmin}
+                              value={daysVal}
+                              onChange={(e) => {
+                                const next = [
+                                  ...(shipping.delivery_lead_times || []),
+                                ];
+                                next[i] = {
+                                  ...next[i],
+                                  days: Math.max(
+                                    0,
+                                    parseInt(e.target.value, 10) || 0,
+                                  ),
+                                };
+                                setShipping({
+                                  ...shipping,
+                                  delivery_lead_times: next,
+                                });
+                              }}
+                              className="w-20 text-right text-[13px] border border-line rounded-lg px-2.5 py-1.5 bg-[#FDFCFA] disabled:bg-[#F6F4EF]"
+                            />
+                          </td>
+                          <td className="py-2 pl-2 text-right">
+                            <input
+                              type="number"
+                              min={0}
+                              disabled={!isSuperAdmin}
+                              value={bufferVal}
+                              onChange={(e) => {
+                                const next = [
+                                  ...(shipping.delivery_lead_times || []),
+                                ];
+                                next[i] = {
+                                  ...next[i],
+                                  buffer_days: Math.max(
+                                    0,
+                                    parseInt(e.target.value, 10) || 0,
+                                  ),
+                                };
+                                setShipping({
+                                  ...shipping,
+                                  delivery_lead_times: next,
+                                });
+                              }}
+                              className="w-20 text-right text-[13px] border border-line rounded-lg px-2.5 py-1.5 bg-[#FDFCFA] disabled:bg-[#F6F4EF]"
+                            />
+                          </td>
+                        </tr>
+                      );
+                    },
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
 

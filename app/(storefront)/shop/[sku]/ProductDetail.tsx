@@ -57,11 +57,7 @@ interface Accessory {
   image: string | null;
 }
 
-interface LeadTime {
-  prefix: string;
-  region: string;
-  days: number;
-}
+import type { DeliveryLeadTime as LeadTime } from "@/lib/shipping";
 
 const SIZE_LABELS: Array<[string, string]> = [
   ["bust", "Bust"],

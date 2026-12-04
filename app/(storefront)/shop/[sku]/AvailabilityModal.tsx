@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo, useCallback } from "react";
 import Image from "next/image";
 import { X, ChevronLeft, ChevronRight, MapPin, Minus, Plus } from "lucide-react";
 import { getSkuAvailabilityMap } from "@/app/actions/storefront";
+import { resolveDeliveryLead, type DeliveryLeadTime } from "@/lib/shipping";
 import { formatRupiah } from "@/lib/utils";
 
 interface Accessory {
@@ -12,12 +13,6 @@ interface Accessory {
   rentalPrice: number;
   addOnPrice: number;
   image: string | null;
-}
-
-interface LeadTime {
-  prefix: string;
-  region: string;
-  days: number;
 }
 
 interface Props {
@@ -36,7 +31,7 @@ interface Props {
    */
   addOnPrice: number;
   accessories: Accessory[];
-  deliveryLeadTimes: LeadTime[];
+  deliveryLeadTimes: DeliveryLeadTime[];
   onAdded: (payload: {
     sku: string;
     rentalStart: string;
@@ -91,26 +86,6 @@ function diffDays(a: string, b: string): number {
 }
 function isoOf(y: number, m: number, d: number): string {
   return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-}
-function resolveLead(
-  postalCode: string,
-  leadTimes: LeadTime[],
-): { region: string; days: number } | null {
-  if (!postalCode || postalCode.length < 5) return null;
-  const p2 = postalCode.slice(0, 2);
-  for (const lt of leadTimes) {
-    if (lt.prefix.includes("-")) {
-      const [s, e] = lt.prefix.replace("xxx", "").split("-");
-      if (p2 >= s && p2 <= e) {
-        return { region: lt.region, days: Number(lt.days) };
-      }
-    } else if (lt.prefix.startsWith(p2)) {
-      return { region: lt.region, days: Number(lt.days) };
-    }
-  }
-  const other = leadTimes.find((l) => l.prefix === "other");
-  if (other) return { region: other.region, days: Number(other.days) };
-  return { region: "Indonesia", days: 2 };
 }
 
 type CellOwner = "prev" | "current" | "next";
@@ -255,13 +230,12 @@ export default function AvailabilityModal({
   );
 
   const resolvedLead = useMemo(
-    () => resolveLead(postalCode, deliveryLeadTimes),
+    () => resolveDeliveryLead(postalCode, deliveryLeadTimes),
     [postalCode, deliveryLeadTimes],
   );
   const earliestReceipt = useMemo(() => {
-    const base = addDays(todayISO, BASE_PREP_DAYS);
-    if (!resolvedLead) return base;
-    return addDays(base, resolvedLead.days);
+    const transit = resolvedLead ? resolvedLead.totalTransitDays : 0;
+    return addDays(todayISO, BASE_PREP_DAYS + transit);
   }, [todayISO, resolvedLead]);
   const earliestEventStart = useMemo(
     () => addDays(earliestReceipt, 1),
@@ -300,7 +274,8 @@ export default function AvailabilityModal({
       if (deliv < earliestReceipt) {
         return {
           ok: false,
-          reason: `Earliest delivery is ${fmtShort(earliestReceipt)} — pick a later event day.`,
+          reason:
+            "That date is too soon to prepare and ship in time — please pick a later event day.",
         };
       }
       let cursor = deliv;
@@ -860,44 +835,12 @@ export default function AvailabilityModal({
                   </p>
                 </div>
                 {!resolvedLead ? (
-                  <>
-                    <div className="space-y-1.5 text-[12.5px] text-store-fg">
-                      <div className="flex justify-between gap-3">
-                        <span className="text-store-fg-muted">Postal code</span>
-                        <span className="font-mono text-store-fg-muted">
-                          — not set —
-                        </span>
-                      </div>
-                      <div className="flex justify-between gap-3">
-                        <span className="text-store-fg-muted">
-                          Courier lead time
-                        </span>
-                        <span className="text-store-fg-muted">pending</span>
-                      </div>
-                      <div className="flex justify-between gap-3 pt-1.5 border-t border-[#DBD7C6]">
-                        <span className="text-store-fg-muted">
-                          Earliest delivery (min)
-                        </span>
-                        <span className="font-semibold text-store-accent">
-                          {fmtShort(earliestReceipt)}
-                        </span>
-                      </div>
-                      <div className="flex justify-between gap-3">
-                        <span className="text-store-fg-muted">
-                          Earliest event day
-                        </span>
-                        <span className="font-medium">
-                          {fmtShort(earliestEventStart)}
-                        </span>
-                      </div>
-                    </div>
-                    <p className="text-[11px] text-store-fg-muted leading-relaxed border-t border-[#DBD7C6] pt-2">
-                      Enter your 5-digit postal code above to add the courier
-                      transit and unlock the exact calendar window for your
-                      area.
-                    </p>
-                  </>
-                ) : (
+                  <p className="text-[12px] text-store-fg-muted leading-relaxed">
+                    Enter your 5-digit postal code above and pick your event
+                    date on the calendar to see when we ship and when your dress
+                    arrives.
+                  </p>
+                ) : committed && infoDelivery ? (
                   <div className="space-y-1.5 text-[12.5px] text-store-fg">
                     <div className="flex justify-between gap-3">
                       <span className="text-store-fg-muted">Postal code</span>
@@ -909,39 +852,69 @@ export default function AvailabilityModal({
                       <span className="text-store-fg-muted">Region</span>
                       <span className="font-medium">{resolvedLead.region}</span>
                     </div>
-                    <div className="flex justify-between gap-3">
-                      <span className="text-store-fg-muted">
-                        Courier lead time
-                      </span>
-                      <span className="font-medium">
-                        {resolvedLead.days} day
-                        {resolvedLead.days === 1 ? "" : "s"}
-                      </span>
-                    </div>
                     <div className="flex justify-between gap-3 pt-1.5 border-t border-[#DBD7C6]">
-                      <span className="text-store-fg-muted">
-                        Earliest delivery
-                      </span>
-                      <span className="font-semibold text-store-accent">
-                        {fmtShort(earliestReceipt)}
+                      <span className="text-store-fg-muted">Ships</span>
+                      <span className="font-medium">
+                        {fmtShort(
+                          addDays(infoDelivery, -resolvedLead.totalTransitDays),
+                        )}
                       </span>
                     </div>
                     <div className="flex justify-between gap-3">
-                      <span className="text-store-fg-muted">
-                        Earliest event day
-                      </span>
-                      <span className="font-medium">
-                        {fmtShort(earliestEventStart)}
+                      <span className="text-store-fg-muted">Arrives</span>
+                      <span className="font-semibold text-store-accent">
+                        {fmtShort(infoDelivery)}
                       </span>
                     </div>
+                    <p className="text-[11px] text-store-fg-muted leading-relaxed border-t border-[#DBD7C6] pt-2">
+                      Courier {resolvedLead.days} day
+                      {resolvedLead.days === 1 ? "" : "s"} + safety buffer{" "}
+                      {resolvedLead.bufferDays} day
+                      {resolvedLead.bufferDays === 1 ? "" : "s"} (
+                      {resolvedLead.region})
+                    </p>
                   </div>
+                ) : (
+                  <>
+                    <div className="space-y-1.5 text-[12.5px] text-store-fg">
+                      <div className="flex justify-between gap-3">
+                        <span className="text-store-fg-muted">Region</span>
+                        <span className="font-medium">
+                          {resolvedLead.region}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-3">
+                        <span className="text-store-fg-muted">
+                          Courier lead time
+                        </span>
+                        <span className="font-medium">
+                          {resolvedLead.days} day
+                          {resolvedLead.days === 1 ? "" : "s"}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-3">
+                        <span className="text-store-fg-muted">
+                          Safety buffer
+                        </span>
+                        <span className="font-medium">
+                          {resolvedLead.bufferDays} day
+                          {resolvedLead.bufferDays === 1 ? "" : "s"}
+                        </span>
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-store-fg-muted leading-relaxed border-t border-[#DBD7C6] pt-2">
+                      Pick your event date on the calendar to see when we ship
+                      and when your dress arrives.
+                    </p>
+                  </>
                 )}
               </div>
               {committed && !selectionStillValid && (
                 <div className="p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-md text-[11.5px] leading-relaxed">
-                  Your postal code shifted the earliest delivery to{" "}
-                  <strong>{fmtShort(earliestReceipt)}</strong>. Please re-select
-                  your event days.
+                  For postal code <strong>{postalCode}</strong> (
+                  {resolvedLead?.region}), your selected event date is too soon
+                  for preparation and courier transit. Please pick a later event
+                  date.
                 </div>
               )}
               {accessories.length > 0 && (
