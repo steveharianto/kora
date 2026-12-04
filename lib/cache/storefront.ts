@@ -181,6 +181,17 @@ export interface ProductDetailAccessory {
   image: string | null;
 }
 
+const ACCESSORY_TYPE_NAMES = new Set([
+  "veil",
+  "bag",
+  "bag / clutch",
+  "bag/clutch",
+  "belt / sash",
+  "belt/sash",
+  "jewelry",
+  "accessory",
+]);
+
 export interface ProductDetailLeadTime {
   prefix: string;
   region: string;
@@ -232,13 +243,13 @@ export const getCachedProductDetail = unstable_cache(
       supabase
         .from("items")
         .select(
-          "sku, name, rental_price, add_on_price, item_images(image_url, display_order)",
+          "sku, name, rental_price, add_on_price, categories(name), types(name), item_images(image_url, display_order)",
         )
         .eq("website_status", "Published")
         .eq("is_archived", false)
         .eq("status", "Available")
         .neq("sku", canonicalSku)
-        .limit(3),
+        .or("category_id.not.is.null,type_id.not.is.null"),
     ]);
 
     const item = itemRes.data;
@@ -292,9 +303,18 @@ export const getCachedProductDetail = unstable_cache(
       };
     });
 
-    const accessories: ProductDetailAccessory[] = (
-      accessoriesRes.data || []
-    ).map((i: any) => {
+    const accessories: ProductDetailAccessory[] = (accessoriesRes.data || [])
+      .filter((i: any) => {
+        const catName = String((i.categories as any)?.name || "")
+          .trim()
+          .toLowerCase();
+        const typeName = String((i.types as any)?.name || "")
+          .trim()
+          .toLowerCase();
+        return catName === "accessory" || ACCESSORY_TYPE_NAMES.has(typeName);
+      })
+      .slice(0, 3)
+      .map((i: any) => {
       const imgs = (i.item_images || []).sort(
         (a: any, b: any) => a.display_order - b.display_order,
       );
