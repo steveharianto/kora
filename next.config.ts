@@ -25,6 +25,9 @@ const nextConfig: NextConfig = {
     deviceSizes: [360, 480, 640, 750, 828, 1080, 1200, 1920],
     imageSizes: [16, 32, 48, 64, 96, 128, 256, 384],
 
+    // Serve optimized images inline when opened in a new tab instead of forcing download.
+    contentDispositionType: "inline",
+
     // Allow the optimizer to upscale if a tiny source is requested at a
     // slightly larger size (prevents 1px artifacts on the catalog thumbnails).
     dangerouslyAllowSVG: false,
