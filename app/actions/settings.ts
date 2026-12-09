@@ -43,6 +43,10 @@ export async function saveAppSetting(key: string, value: any) {
   revalidateTag("settings", "max");
   if (key === "rental_rules") revalidateTag("rental-rules", "max");
   if (key === "shipping") revalidateTag("items", "max");
+  if (key === "website_content") {
+    revalidateTag("website-content", "max");
+    revalidatePath("/");
+  }
   return { success: true };
 }
 

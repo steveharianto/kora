@@ -13,7 +13,14 @@ import Image from "next/image";
  * Desktop (≥sm): unchanged — header row with the CTA on the right and a
  * 2/3-column grid of cards.
  */
-const FEATURED_DRESSES = [
+export interface FeaturedDress {
+  sku: string;
+  name: string;
+  price: string;
+  image: string;
+}
+
+const FALLBACK_FEATURED_DRESSES: FeaturedDress[] = [
   {
     sku: "ZM19",
     name: "Zimmermann Super Eight Ruffle Maxi",
@@ -34,7 +41,12 @@ const FEATURED_DRESSES = [
   },
 ];
 
-export default function HomeFeaturedSection() {
+export default function HomeFeaturedSection({
+  items,
+}: {
+  items?: FeaturedDress[];
+}) {
+  const dresses = items && items.length > 0 ? items : FALLBACK_FEATURED_DRESSES;
   const trackRef = useRef<HTMLDivElement>(null);
 
   const scrollByCard = (dir: 1 | -1) => {
@@ -69,9 +81,9 @@ export default function HomeFeaturedSection() {
         ref={trackRef}
         className="flex gap-4 overflow-x-auto snap-x snap-mandatory [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:snap-none sm:grid sm:grid-cols-2 md:grid-cols-3 sm:gap-6"
       >
-        {FEATURED_DRESSES.map((dress, index) => (
+        {dresses.map((dress, index) => (
           <Link
-            key={index}
+            key={`${dress.sku}-${index}`}
             href={`/shop/${dress.sku.toLowerCase()}`}
             className="group flex flex-col min-w-[78%] snap-start sm:min-w-0"
           >

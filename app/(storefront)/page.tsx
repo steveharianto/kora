@@ -2,7 +2,14 @@ import Link from "next/link";
 import Image from "next/image";
 import { Fragment } from "react";
 import HomeHeroCarousel from "@/components/storefront/HomeHeroCarousel";
-import HomeFeaturedSection from "@/components/storefront/HomeFeaturedSection";
+import HomeFeaturedSection, {
+  type FeaturedDress,
+} from "@/components/storefront/HomeFeaturedSection";
+import {
+  getCachedShopRawItems,
+  getCachedWebsiteContent,
+} from "@/lib/cache/storefront";
+import { formatRupiah } from "@/lib/utils";
 import {
   BrowseIcon,
   BookDatesIcon,
@@ -37,13 +44,76 @@ const STEPS = [
   },
 ];
 
-export default function StorefrontHomePage() {
+function coverImageOf(item: any): string | null {
+  const imgs = [...(item?.item_images || [])].sort(
+    (a: any, b: any) => (a.display_order ?? 999) - (b.display_order ?? 999),
+  );
+  return imgs[0]?.image_url || null;
+}
+
+export default async function StorefrontHomePage() {
+  const [websiteContent, rawItems] = await Promise.all([
+    getCachedWebsiteContent(),
+    getCachedShopRawItems(),
+  ]);
+
+  const bySku = new Map<string, any>();
+  for (const item of rawItems || []) {
+    if (item?.sku) bySku.set(String(item.sku).toUpperCase(), item);
+  }
+
+  const featuredDresses: FeaturedDress[] = [];
+  const usedSkus = new Set<string>();
+
+  for (let i = 0; i < (websiteContent?.featured_dresses || []).length; i++) {
+    if (featuredDresses.length >= 3) break;
+    const slot = websiteContent!.featured_dresses![i];
+    const cleanSku = String(slot?.sku || "")
+      .trim()
+      .toUpperCase();
+    if (!cleanSku) continue;
+    const item = bySku.get(cleanSku);
+    if (!item) continue;
+
+    const image =
+      String(slot?.custom_image || "").trim() ||
+      coverImageOf(item) ||
+      `/images/home/featured-${featuredDresses.length + 1}.jpg`;
+
+    featuredDresses.push({
+      sku: String(item.sku),
+      name: String(item.name || ""),
+      price: formatRupiah(Number(item.rental_price) || 0),
+      image,
+    });
+    usedSkus.add(cleanSku);
+  }
+
+  // Backfill remaining slots (up to 3) from newest available published items with photos.
+  if (featuredDresses.length < 3) {
+    for (const item of rawItems || []) {
+      if (featuredDresses.length >= 3) break;
+      const upper = String(item?.sku || "").toUpperCase();
+      if (!upper || usedSkus.has(upper)) continue;
+      if (item.status !== "Available") continue;
+      const cover = coverImageOf(item);
+      if (!cover) continue;
+      featuredDresses.push({
+        sku: String(item.sku),
+        name: String(item.name || ""),
+        price: formatRupiah(Number(item.rental_price) || 0),
+        image: cover,
+      });
+      usedSkus.add(upper);
+    }
+  }
+
   return (
     <div className="w-full overflow-x-hidden">
       <HomeHeroCarousel />
       {/* Featured — mobile carousel + arrows + CTA per Figma mobile;
           desktop layout unchanged inside the component. */}
-      <HomeFeaturedSection />
+      <HomeFeaturedSection items={featuredDresses} />
       {/* Editorial */}
       <section className="relative w-full min-h-[580px] sm:min-h-[720px] bg-[#2E362A] text-white overflow-hidden flex items-center">
         <Image

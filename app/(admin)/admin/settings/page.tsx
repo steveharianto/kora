@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllRows } from "@/lib/supabase/paginate";
 import { getCurrentAdmin } from "@/app/actions/auth";
 import SettingsClient from "./SettingsClient";
 
@@ -13,7 +14,7 @@ export default async function SettingsPage({
   const supabase = await createClient();
   const currentAdmin = await getCurrentAdmin();
 
-  const [settingsRes, depositTiersRes, adminsRes] = await Promise.all([
+  const [settingsRes, depositTiersRes, adminsRes, itemsRes] = await Promise.all([
     supabase.from("app_settings").select("*"),
     supabase
       .from("deposit_tiers")
@@ -23,11 +24,44 @@ export default async function SettingsPage({
       .from("admins")
       .select("id, name, email, role, is_active, created_at")
       .order("created_at", { ascending: true }),
+    fetchAllRows<any>((fromRow, toRow) =>
+      supabase
+        .from("items")
+        .select(
+          `
+          sku,
+          name,
+          rental_price,
+          status,
+          website_status,
+          brands ( name ),
+          item_images ( image_url, display_order )
+        `,
+        )
+        .eq("is_archived", false)
+        .order("sku", { ascending: true })
+        .range(fromRow, toRow),
+    ),
   ]);
 
   const settingsMap: Record<string, any> = {};
   (settingsRes.data || []).forEach((row) => {
     settingsMap[row.key] = row.value;
+  });
+
+  const catalogItems = (itemsRes.data || []).map((item: any) => {
+    const imgs = [...(item.item_images || [])].sort(
+      (a: any, b: any) => (a.display_order ?? 999) - (b.display_order ?? 999),
+    );
+    return {
+      sku: String(item.sku),
+      name: String(item.name || ""),
+      brand: String(item.brands?.name || ""),
+      rentalPrice: Number(item.rental_price) || 0,
+      status: String(item.status || ""),
+      websiteStatus: String(item.website_status || ""),
+      coverImage: imgs[0]?.image_url || null,
+    };
   });
 
   return (
@@ -47,6 +81,7 @@ export default async function SettingsPage({
         depositTiers={depositTiersRes.data || []}
         admins={adminsRes.data || []}
         currentAdmin={currentAdmin}
+        catalogItems={catalogItems}
       />
     </div>
   );

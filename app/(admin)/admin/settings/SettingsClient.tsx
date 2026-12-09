@@ -11,7 +11,8 @@ import {
   changeOwnPassword,
 } from "@/app/actions/settings";
 import { formatRupiah } from "@/lib/utils";
-import { Lock, X } from "lucide-react";
+import { createClient as createBrowserSupabase } from "@/lib/supabase/client";
+import { ArrowLeft, ArrowRight, ImagePlus, Lock, X } from "lucide-react";
 import RupiahInput from "@/components/RupiahInput";
 import AddressMapPicker from "@/components/AddressMapPicker";
 import { defaultBufferForDays } from "@/lib/shipping";
@@ -23,12 +24,37 @@ import {
   type OperatingHours,
 } from "@/lib/settings/businessInfo";
 
+export interface FeaturedCatalogItem {
+  sku: string;
+  name: string;
+  brand: string;
+  rentalPrice: number;
+  status: string;
+  websiteStatus: string;
+  coverImage: string | null;
+}
+
+interface FeaturedSlotDraft {
+  sku: string;
+  custom_image: string;
+}
+
+function normaliseFeaturedSlots(raw: any): FeaturedSlotDraft[] {
+  const arr = Array.isArray(raw) ? raw : [];
+  return [0, 1, 2].map((i) => ({
+    sku: typeof arr[i]?.sku === "string" ? arr[i].sku : "",
+    custom_image:
+      typeof arr[i]?.custom_image === "string" ? arr[i].custom_image : "",
+  }));
+}
+
 interface SettingsClientProps {
   activeTab: string;
   settingsMap: Record<string, any>;
   depositTiers: any[];
   admins: any[];
   currentAdmin: any;
+  catalogItems?: FeaturedCatalogItem[];
 }
 
 const TABS = [
@@ -161,6 +187,7 @@ export default function SettingsClient({
   depositTiers: initialDepositTiers,
   admins: initialAdmins,
   currentAdmin,
+  catalogItems = [],
 }: SettingsClientProps) {
   const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -301,9 +328,69 @@ export default function SettingsClient({
   });
   const [overridesDraft, setOverridesDraft] = overridesText;
 
-  const [websiteContent, setWebsiteContent] = useState(
-    settingsMap.website_content || { shipping_return_policy: "" },
+  const [websiteContent, setWebsiteContent] = useState<{
+    shipping_return_policy: string;
+    featured_dresses: FeaturedSlotDraft[];
+  }>(() => ({
+    shipping_return_policy:
+      settingsMap.website_content?.shipping_return_policy || "",
+    featured_dresses: normaliseFeaturedSlots(
+      settingsMap.website_content?.featured_dresses,
+    ),
+  }));
+  const [slotSearches, setSlotSearches] = useState<string[]>(["", "", ""]);
+  const [uploadingSlot, setUploadingSlot] = useState<number | null>(null);
+
+  const catalogBySku = new Map(
+    catalogItems.map((item) => [item.sku.toUpperCase(), item]),
   );
+
+  const updateFeaturedSlot = (
+    idx: number,
+    patch: Partial<FeaturedSlotDraft>,
+  ) => {
+    setWebsiteContent((prev) => ({
+      ...prev,
+      featured_dresses: prev.featured_dresses.map((slot, i) =>
+        i === idx ? { ...slot, ...patch } : slot,
+      ),
+    }));
+  };
+
+  const moveFeaturedSlot = (idx: number, dir: -1 | 1) => {
+    const target = idx + dir;
+    if (target < 0 || target > 2) return;
+    setWebsiteContent((prev) => {
+      const next = [...prev.featured_dresses];
+      [next[idx], next[target]] = [next[target], next[idx]];
+      return { ...prev, featured_dresses: next };
+    });
+  };
+
+  const handleFeaturedImageUpload = async (
+    idx: number,
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !isSuperAdmin) return;
+    setUploadingSlot(idx);
+    setFeedback(null);
+    const supabase = createBrowserSupabase();
+    const ext = file.name.split(".").pop() || "webp";
+    const fileName = `homepage/featured-slot-${idx + 1}-${Date.now()}.${ext}`;
+    const { error } = await supabase.storage
+      .from("item-images")
+      .upload(fileName, file);
+
+    if (error) {
+      setFeedback({ type: "error", message: `Upload failed: ${error.message}` });
+    } else {
+      const url = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/item-images/${fileName}`;
+      updateFeaturedSlot(idx, { custom_image: url });
+    }
+    setUploadingSlot(null);
+  };
 
   const [permissions, setPermissions] = useState(
     settingsMap.permissions || {
@@ -1115,7 +1202,228 @@ export default function SettingsClient({
       )}
 
       {activeTab === "website-content" && (
-        <div>
+        <div className="space-y-5">
+          {/* Homepage Featured Products (3 curated slots) */}
+          <div className="bg-card border border-line rounded-[10px] p-5">
+            <div className="mb-4">
+              <h3 className="font-serif text-[18px] font-normal mb-0.5">
+                Homepage Featured Products
+              </h3>
+              <p className="text-[12.5px] text-muted">
+                Choose the 3 SKUs displayed in the homepage showcase. Names,
+                prices, and product links stay synced with Inventory; empty
+                slots fall back automatically to newest published dresses.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {websiteContent.featured_dresses.map((slot, idx) => {
+                const selectedItem = slot.sku
+                  ? catalogBySku.get(slot.sku.toUpperCase())
+                  : undefined;
+                const query = (slotSearches[idx] || "").trim().toLowerCase();
+                const matchingItems = catalogItems.filter((item) => {
+                  if (!query) return true;
+                  return (
+                    item.sku.toLowerCase().includes(query) ||
+                    item.name.toLowerCase().includes(query) ||
+                    item.brand.toLowerCase().includes(query)
+                  );
+                });
+                const previewImage =
+                  slot.custom_image.trim() || selectedItem?.coverImage || "";
+                const isWarning =
+                  selectedItem &&
+                  (selectedItem.websiteStatus !== "Published" ||
+                    selectedItem.status !== "Available");
+
+                return (
+                  <div
+                    key={idx}
+                    className="border border-line rounded-lg p-3.5 bg-[#FDFCFA] flex flex-col gap-3"
+                  >
+                    {/* Header: Slot title + reorder / clear */}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">
+                        Slot {idx + 1}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => moveFeaturedSlot(idx, -1)}
+                          disabled={!isSuperAdmin || idx === 0}
+                          title="Move left"
+                          className="p-1 text-muted hover:text-ink border border-line rounded disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          <ArrowLeft className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveFeaturedSlot(idx, 1)}
+                          disabled={!isSuperAdmin || idx === 2}
+                          title="Move right"
+                          className="p-1 text-muted hover:text-ink border border-line rounded disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                        >
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                        {(slot.sku || slot.custom_image) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateFeaturedSlot(idx, {
+                                sku: "",
+                                custom_image: "",
+                              })
+                            }
+                            disabled={!isSuperAdmin}
+                            className="ml-1 px-2 py-0.5 text-[11px] text-muted hover:text-bad border border-line rounded cursor-pointer disabled:opacity-40"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Preview card */}
+                    <div className="flex gap-3 items-start">
+                      <div className="w-20 aspect-[3/4] rounded border border-line bg-[#EFEBE2] overflow-hidden flex-shrink-0 flex items-center justify-center text-[10px] text-muted">
+                        {previewImage ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={previewImage}
+                            alt={selectedItem?.name || `Slot ${idx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <span>Auto</span>
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1 text-[12px]">
+                        {selectedItem ? (
+                          <>
+                            <div className="font-semibold text-ink truncate">
+                              {selectedItem.sku} — {selectedItem.name}
+                            </div>
+                            <div className="text-muted mt-0.5">
+                              {formatRupiah(selectedItem.rentalPrice)}
+                            </div>
+                            {selectedItem.brand && (
+                              <div className="text-[11px] text-muted truncate">
+                                {selectedItem.brand}
+                              </div>
+                            )}
+                            {isWarning && (
+                              <span className="inline-block mt-1.5 px-1.5 py-0.5 text-[10px] font-medium bg-warn-bg text-warn rounded">
+                                {selectedItem.websiteStatus} ·{" "}
+                                {selectedItem.status}
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          <div className="text-muted leading-snug">
+                            No SKU pinned. Will auto-fill from newest published
+                            items.
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* SKU search & picker */}
+                    <div>
+                      <label className="block text-[11px] text-muted mb-1">
+                        Select product (SKU)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Search SKU, name, or brand..."
+                        disabled={!isSuperAdmin}
+                        value={slotSearches[idx] || ""}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setSlotSearches((prev) =>
+                            prev.map((q, i) => (i === idx ? v : q)),
+                          );
+                        }}
+                        className="w-full text-[12px] border border-line rounded-md px-2.5 py-1.5 mb-1.5 bg-white disabled:bg-[#F6F4EF]"
+                      />
+                      <select
+                        disabled={!isSuperAdmin}
+                        value={slot.sku}
+                        onChange={(e) =>
+                          updateFeaturedSlot(idx, { sku: e.target.value })
+                        }
+                        className="w-full text-[12.5px] border border-line rounded-md px-2.5 py-1.5 bg-white disabled:bg-[#F6F4EF]"
+                      >
+                        <option value="">— Auto / None selected —</option>
+                        {matchingItems.map((item) => (
+                          <option key={item.sku} value={item.sku}>
+                            {item.sku} — {item.name} (
+                            {formatRupiah(item.rentalPrice)})
+                            {item.websiteStatus !== "Published" ? " [Draft]" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Optional custom editorial image override */}
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-[11px] text-muted">
+                          Custom photo URL (optional)
+                        </label>
+                        {slot.custom_image && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateFeaturedSlot(idx, { custom_image: "" })
+                            }
+                            disabled={!isSuperAdmin}
+                            className="text-[10.5px] text-wine-ink hover:underline cursor-pointer disabled:opacity-40"
+                          >
+                            Use item cover
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex gap-1.5">
+                        <input
+                          type="text"
+                          placeholder="Leave blank to use item cover"
+                          disabled={!isSuperAdmin}
+                          value={slot.custom_image}
+                          onChange={(e) =>
+                            updateFeaturedSlot(idx, {
+                              custom_image: e.target.value,
+                            })
+                          }
+                          className="flex-1 min-w-0 text-[12px] border border-line rounded-md px-2.5 py-1.5 bg-white disabled:bg-[#F6F4EF]"
+                        />
+                        <label
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium border border-line rounded-md bg-white hover:bg-[#F6F4EF] transition flex-shrink-0 ${
+                            !isSuperAdmin || uploadingSlot === idx
+                              ? "opacity-50 pointer-events-none"
+                              : "cursor-pointer"
+                          }`}
+                        >
+                          <ImagePlus className="w-3.5 h-3.5" />
+                          <span>
+                            {uploadingSlot === idx ? "..." : "Upload"}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            disabled={!isSuperAdmin || uploadingSlot === idx}
+                            onChange={(e) => handleFeaturedImageUpload(idx, e)}
+                            className="sr-only"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="bg-card border border-line rounded-[10px] p-5 mb-4 max-w-2xl">
             <h3 className="font-serif text-[18px] font-normal mb-1">
               Shipping & return policy
@@ -1135,9 +1443,17 @@ export default function SettingsClient({
           </div>
           <button
             type="button"
-            onClick={() => handleSave("website_content", websiteContent)}
-            disabled={loading || !isSuperAdmin}
-            className="font-medium bg-wine text-white rounded-lg px-4 py-2 text-sm hover:bg-[#181E15] transition disabled:opacity-50"
+            onClick={() =>
+              handleSave("website_content", {
+                ...websiteContent,
+                featured_dresses: websiteContent.featured_dresses.map((s) => ({
+                  sku: s.sku.trim(),
+                  custom_image: s.custom_image.trim(),
+                })),
+              })
+            }
+            disabled={loading || !isSuperAdmin || uploadingSlot !== null}
+            className="font-medium bg-wine text-white rounded-lg px-4 py-2 text-sm hover:bg-[#181E15] transition disabled:opacity-50 cursor-pointer"
           >
             {loading ? "Saving..." : "Save content"}
           </button>

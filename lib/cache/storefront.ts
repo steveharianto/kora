@@ -94,6 +94,33 @@ export const getCachedRentalRules = unstable_cache(
   { revalidate: 300, tags: ["settings", "rental-rules"] },
 );
 
+/* ── Website content ──────────────────────────────────────────────── */
+
+export interface FeaturedDressSlot {
+  sku: string;
+  custom_image?: string;
+}
+
+export interface WebsiteContentSettings {
+  shipping_return_policy?: string;
+  featured_dresses?: FeaturedDressSlot[];
+}
+
+export const getCachedWebsiteContent = unstable_cache(
+  async (): Promise<WebsiteContentSettings | null> => {
+    const supabase = createStaticClient();
+    const { data } = await supabase
+      .from("app_settings")
+      .select("value")
+      .eq("key", "website_content")
+      .maybeSingle();
+
+    return (data?.value as WebsiteContentSettings) || null;
+  },
+  ["website-content"],
+  { revalidate: 300, tags: ["settings", "website-content"] },
+);
+
 /* ── Brands / Types / Categories ──────────────────────────────────── */
 
 export interface NamedRef {
