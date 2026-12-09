@@ -69,7 +69,6 @@ export default async function ShopPage({
     sort?: string;
     brand?: string;
     size?: string;
-    color?: string;
     style?: string;
   }>;
 }) {
@@ -165,13 +164,11 @@ export default async function ShopPage({
 
   const brandSet = new Set<string>();
   const sizeBucketSet = new Set<SizeBucket>();
-  const colorSet = new Set<string>();
   const styleSet = new Set<string>();
 
   for (const i of availableItems) {
     if (i.brand) brandSet.add(i.brand);
     if (i.sizeBucket) sizeBucketSet.add(i.sizeBucket);
-    if (i.color) colorSet.add(i.color);
 
     for (const t of i.tags || []) {
       const lower = String(t).toLowerCase();
@@ -181,14 +178,13 @@ export default async function ShopPage({
   }
 
   const sizeBuckets = SIZE_BUCKET_ORDER.filter((b) => sizeBucketSet.has(b));
-  const colors = Array.from(colorSet).sort();
   const brands = Array.from(brandSet).sort();
   const styles = STYLE_TAGS.filter((s) => styleSet.has(s));
 
   return (
     <ShopClient
       items={availableItems}
-      facets={{ brands, sizeBuckets, colors, styles }}
+      facets={{ brands, sizeBuckets, styles }}
       initial={{
         q: params.q || "",
         category: params.category || "",
@@ -196,7 +192,6 @@ export default async function ShopPage({
         sort: params.sort || "date-desc",
         brand: params.brand || "",
         size: params.size || "",
-        color: params.color || "",
         style: params.style || "",
       }}
     />

@@ -8,7 +8,6 @@ import { STYLE_TAGS } from "@/lib/styleTags";
 export interface FilterState {
   brands: string[];
   sizes: string[];
-  colors: string[];
   styles: string[];
 }
 
@@ -18,39 +17,11 @@ interface Props {
   facets: {
     brands: string[];
     sizeBuckets: string[];
-    colors: string[];
     styles: string[];
   };
   value: FilterState;
   onApply: (next: FilterState) => void;
   onClearAll: () => void;
-}
-
-const COLOR_SWATCHES: Record<string, string> = {
-  red: "#EF4444",
-  blue: "#2563EB",
-  green: "#16A34A",
-  yellow: "#EAB308",
-  purple: "#A855F7",
-  orange: "#F97316",
-  cyan: "#06B6D4",
-  black: "#1A1A1A",
-  white: "#F5F5F5",
-  cream: "#ECEBE4",
-  beige: "#D9CFBD",
-  brown: "#8B6F47",
-  pink: "#EC4899",
-  grey: "#9CA3AF",
-  gray: "#9CA3AF",
-  navy: "#1E3A8A",
-  gold: "#B58E3A",
-  silver: "#C0C0C0",
-  maroon: "#7F1D1D",
-  sage: "#64765B",
-};
-
-function swatchFor(color: string): string {
-  return COLOR_SWATCHES[color.toLowerCase()] || "#D0D0D0";
 }
 
 export default function FilterDrawer({
@@ -71,7 +42,6 @@ export default function FilterDrawer({
   const [openSections, setOpenSections] = useState({
     brand: true,
     size: true,
-    color: true,
     style: true,
   });
 
@@ -159,40 +129,6 @@ export default function FilterDrawer({
           </Section>
 
           <Section
-            title={`Color (${facets.colors.length})`}
-            open={openSections.color}
-            onToggle={() => toggleSection("color")}
-          >
-            <div className="grid grid-cols-2 gap-x-6 gap-y-3">
-              {facets.colors.map((c) => (
-                <label
-                  key={c}
-                  className="flex items-center gap-3 cursor-pointer group"
-                >
-                  <input
-                    type="checkbox"
-                    checked={draft.colors.includes(c)}
-                    onChange={() => toggleArray("colors", c)}
-                    className="sr-only"
-                  />
-                  <span
-                    className={`w-4 h-4 border transition-colors flex-shrink-0 ${
-                      draft.colors.includes(c)
-                        ? "bg-store-accent border-store-accent"
-                        : "border-store-border-strong group-hover:border-store-accent"
-                    }`}
-                  />
-                  <span className="text-[14px] text-store-fg flex-1">{c}</span>
-                  <span
-                    className="w-4 h-4 rounded-full border border-black/10 flex-shrink-0"
-                    style={{ backgroundColor: swatchFor(c) }}
-                  />
-                </label>
-              ))}
-            </div>
-          </Section>
-
-          <Section
             title={`Style (${STYLE_TAGS.length})`}
             open={openSections.style}
             onToggle={() => toggleSection("style")}
@@ -215,7 +151,7 @@ export default function FilterDrawer({
             type="button"
             onClick={() => {
               onClearAll();
-              setDraft({ brands: [], sizes: [], colors: [], styles: [] });
+              setDraft({ brands: [], sizes: [], styles: [] });
             }}
             className="flex-1 py-3.5 border border-store-fg text-[11px] tracking-[0.2em] uppercase font-medium text-store-fg hover:bg-store-hover/40 transition-colors cursor-pointer"
           >

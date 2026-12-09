@@ -33,7 +33,6 @@ interface Props {
   facets: {
     brands: string[];
     sizeBuckets: string[];
-    colors: string[];
     styles: string[];
   };
   initial: {
@@ -43,7 +42,6 @@ interface Props {
     sort: string;
     brand: string;
     size: string;
-    color: string;
     style: string;
   };
 }
@@ -90,11 +88,10 @@ export default function ShopClient({ items, facets, initial }: Props) {
   const [filters, setFilters] = useState<FilterState>({
     brands: initial.brand ? initial.brand.split(",").filter(Boolean) : [],
     sizes: initial.size ? initial.size.split(",").filter(Boolean) : [],
-    colors: initial.color ? initial.color.split(",").filter(Boolean) : [],
     styles: initial.style ? initial.style.split(",").filter(Boolean) : [],
   });
 
-  const initialKey = `${initial.q}|${initial.category}|${initial.filter}|${initial.sort}|${initial.brand}|${initial.size}|${initial.color}|${initial.style}`;
+  const initialKey = `${initial.q}|${initial.category}|${initial.filter}|${initial.sort}|${initial.brand}|${initial.size}|${initial.style}`;
   const initialKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -110,7 +107,6 @@ export default function ShopClient({ items, facets, initial }: Props) {
     setFilters({
       brands: initial.brand ? initial.brand.split(",").filter(Boolean) : [],
       sizes: initial.size ? initial.size.split(",").filter(Boolean) : [],
-      colors: initial.color ? initial.color.split(",").filter(Boolean) : [],
       styles: initial.style ? initial.style.split(",").filter(Boolean) : [],
     });
   }, [initialKey, initial]);
@@ -132,7 +128,6 @@ export default function ShopClient({ items, facets, initial }: Props) {
         filter: string;
         brand: string;
         size: string;
-        color: string;
         style: string;
       }>,
     ) => {
@@ -143,14 +138,12 @@ export default function ShopClient({ items, facets, initial }: Props) {
       const srt = next.sort ?? sortBy;
       const br = next.brand ?? filters.brands.join(",");
       const sz = next.size ?? filters.sizes.join(",");
-      const cl = next.color ?? filters.colors.join(",");
       const st = next.style ?? filters.styles.join(",");
       if (cat) params.set("category", cat);
       if (flt) params.set("filter", flt);
       if (srt && srt !== "date-desc") params.set("sort", srt);
       if (br) params.set("brand", br);
       if (sz) params.set("size", sz);
-      if (cl) params.set("color", cl);
       if (st) params.set("style", st);
       const qs = params.toString();
       router.replace(qs ? `/shop?${qs}` : "/shop", { scroll: false });
@@ -194,10 +187,6 @@ export default function ShopClient({ items, facets, initial }: Props) {
       const set = new Set(filters.sizes);
       list = list.filter((i) => i.sizeBucket && set.has(i.sizeBucket));
     }
-    if (filters.colors.length) {
-      const set = new Set(filters.colors.map((c) => c.toLowerCase()));
-      list = list.filter((i) => set.has((i.color || "").toLowerCase()));
-    }
     if (filters.styles.length) {
       const set = new Set(filters.styles.map((s) => s.toLowerCase()));
       list = list.filter((i) =>
@@ -229,7 +218,7 @@ export default function ShopClient({ items, facets, initial }: Props) {
     return list;
   }, [items, category, presetFilter, query, filters, sortBy]);
 
-  const filterKey = `${sortBy}|${category}|${presetFilter}|${query}|${filters.brands.join(",")}|${filters.sizes.join(",")}|${filters.colors.join(",")}|${filters.styles.join(",")}`;
+  const filterKey = `${sortBy}|${category}|${presetFilter}|${query}|${filters.brands.join(",")}|${filters.sizes.join(",")}|${filters.styles.join(",")}`;
 
   const [visibleState, setVisibleState] = useState({
     key: filterKey,
@@ -272,7 +261,6 @@ export default function ShopClient({ items, facets, initial }: Props) {
   const activeFilterCount =
     filters.brands.length +
     filters.sizes.length +
-    filters.colors.length +
     filters.styles.length;
 
   const applyFilters = (next: FilterState) => {
@@ -281,7 +269,6 @@ export default function ShopClient({ items, facets, initial }: Props) {
     syncUrl({
       brand: next.brands.join(","),
       size: next.sizes.join(","),
-      color: next.colors.join(","),
       style: next.styles.join(","),
     });
   };
@@ -290,11 +277,10 @@ export default function ShopClient({ items, facets, initial }: Props) {
     const empty: FilterState = {
       brands: [],
       sizes: [],
-      colors: [],
       styles: [],
     };
     setFilters(empty);
-    syncUrl({ brand: "", size: "", color: "", style: "" });
+    syncUrl({ brand: "", size: "", style: "" });
   };
 
   return (
@@ -393,7 +379,7 @@ export default function ShopClient({ items, facets, initial }: Props) {
             )}
           </div>
 
-          <div className="flex items-center gap-6 text-[11px] tracking-[0.18em] uppercase text-store-fg-muted">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[11px] tracking-[0.18em] uppercase text-store-fg-muted">
             <button
               type="button"
               onClick={() => setIsFilterOpen(true)}

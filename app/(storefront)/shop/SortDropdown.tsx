@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Check } from "lucide-react";
 
 const OPTIONS = [
   { value: "date-desc", label: "Newest" },
@@ -36,31 +36,45 @@ export default function SortDropdown({
       <button
         type="button"
         onClick={() => setIsOpen((o) => !o)}
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
         className="flex items-center gap-1.5 hover:text-store-fg transition-colors cursor-pointer"
       >
-        <span>Sort by</span>
+        <span>
+          Sort by: <span className="text-store-fg">{current.label}</span>
+        </span>
         <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isOpen ? "rotate-180" : ""}`} />
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 top-full mt-2 w-56 bg-store-bg border border-store-border-strong shadow-lg z-40 py-1">
-          {OPTIONS.map((o) => (
-            <button
-              key={o.value}
-              type="button"
-              onClick={() => {
-                onChange(o.value);
-                setIsOpen(false);
-              }}
-              className={`block w-full text-left px-4 py-2.5 text-[11px] tracking-[0.16em] uppercase transition-colors cursor-pointer ${
-                o.value === value
-                  ? "text-store-accent"
-                  : "text-store-fg-muted hover:text-store-fg hover:bg-store-hover/40"
-              }`}
-            >
-              {o.label}
-            </button>
-          ))}
+        <div
+          role="listbox"
+          aria-label="Sort by"
+          className="absolute right-0 top-full mt-2 w-60 bg-store-bg border border-store-border-strong shadow-lg z-40 py-1"
+        >
+          {OPTIONS.map((o) => {
+            const isSelected = o.value === current.value;
+            return (
+              <button
+                key={o.value}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                onClick={() => {
+                  onChange(o.value);
+                  setIsOpen(false);
+                }}
+                className={`flex items-center justify-between gap-3 w-full text-left px-4 py-2.5 text-[11px] tracking-[0.16em] uppercase transition-colors cursor-pointer ${
+                  isSelected
+                    ? "font-medium text-store-accent"
+                    : "text-store-fg-muted hover:text-store-fg hover:bg-store-hover/40"
+                }`}
+              >
+                <span>{o.label}</span>
+                {isSelected && <Check className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={2} />}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
