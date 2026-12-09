@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Calendar, ChevronLeft, ChevronRight } from "lucide-react";
+import { Calendar, ChevronLeft, ChevronRight, X } from "lucide-react";
 
 export interface DateRange {
   /** ISO "YYYY-MM-DD". */
@@ -12,13 +12,18 @@ export interface DateRange {
 interface Props {
   value: DateRange | null;
   onChange: (value: DateRange | null) => void;
-  placeholder?: string;
+  startLabel?: string;
+  endLabel?: string;
+  startPlaceholder?: string;
+  endPlaceholder?: string;
   /** ISO date — days before this are disabled. */
   min?: string;
   /** ISO date — days after this are disabled. */
   max?: string;
   className?: string;
 }
+
+type ActiveField = "start" | "end";
 
 /* ── Date helpers (local, no deps) ────────────────────────────────── */
 function toISO(d: Date): string {
@@ -53,53 +58,33 @@ function fmtSingle(s: string): string {
     year: "numeric",
   });
 }
-/** "14 Oct 2026" | "14 – 18 Oct 2026" | "14 Oct – 18 Nov 2026" */
-function fmtRange(range: DateRange): string {
-  const a = parseISO(range.start);
-  const b = parseISO(range.end);
-  if (range.start === range.end) return fmtSingle(range.start);
-  const sameMonth =
-    a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear();
-  const sameYear = a.getFullYear() === b.getFullYear();
-  const dayA = String(a.getDate()).padStart(2, "0");
-  const dayB = String(b.getDate()).padStart(2, "0");
-  const monthA = a.toLocaleDateString("en-GB", { month: "short" });
-  const monthB = b.toLocaleDateString("en-GB", { month: "short" });
-  if (sameMonth) {
-    return `${dayA} – ${dayB} ${monthA} ${a.getFullYear()}`;
-  }
-  if (sameYear) {
-    return `${dayA} ${monthA} – ${dayB} ${monthB} ${a.getFullYear()}`;
-  }
-  return `${dayA} ${monthA} ${a.getFullYear()} – ${dayB} ${monthB} ${b.getFullYear()}`;
+function diffDaysInclusive(start: string, end: string): number {
+  const a = parseISO(start);
+  const b = parseISO(end);
+  return Math.round((b.getTime() - a.getTime()) / 86_400_000) + 1;
 }
 
-type CellOwner = "prev" | "current" | "next";
-interface Cell {
-  date: string;
-  dayNum: number;
-  owner: CellOwner;
+interface GridCell {
+  date: string | null;
+  dayNum: number | null;
 }
-/** Monday-first grid with leading/trailing padding from adjacent months. */
-function buildCells(year: number, month: number): Cell[] {
+
+/** Monday-first grid with blank padding cells outside the month so dual-month views never duplicate dates. */
+function buildMonthGrid(year: number, month: number): GridCell[] {
   const total = daysInMonth(year, month);
   const firstDow = new Date(year, month - 1, 1).getDay();
   const offset = firstDow === 0 ? 6 : firstDow - 1;
-  const prev = prevMonth(year, month);
-  const prevTotal = daysInMonth(prev.y, prev.m);
-  const next = nextMonth(year, month);
-  const cells: Cell[] = [];
-  for (let i = offset - 1; i >= 0; i--) {
-    const d = prevTotal - i;
-    cells.push({ date: isoOf(prev.y, prev.m, d), dayNum: d, owner: "prev" });
+  const cells: GridCell[] = [];
+  for (let i = 0; i < offset; i++) {
+    cells.push({ date: null, dayNum: null });
   }
   for (let d = 1; d <= total; d++) {
-    cells.push({ date: isoOf(year, month, d), dayNum: d, owner: "current" });
+    cells.push({ date: isoOf(year, month, d), dayNum: d });
   }
   const remainder = cells.length % 7;
   const trailing = remainder === 0 ? 0 : 7 - remainder;
-  for (let d = 1; d <= trailing; d++) {
-    cells.push({ date: isoOf(next.y, next.m, d), dayNum: d, owner: "next" });
+  for (let i = 0; i < trailing; i++) {
+    cells.push({ date: null, dayNum: null });
   }
   return cells;
 }
@@ -108,37 +93,58 @@ function buildCells(year: number, month: number): Cell[] {
 export default function ShopDateRangePicker({
   value,
   onChange,
-  placeholder = "DD/MM/YYYY – DD/MM/YYYY",
+  startLabel = "Start",
+  endLabel = "End",
+  startPlaceholder = "Add date",
+  endPlaceholder = "Add date",
   min,
   max,
   className = "",
 }: Props) {
   const [isOpen, setIsOpen] = useState(false);
-  // Drag state — set on pointerdown, updated on pointerenter / pointermove
-  // hit-testing, committed on window pointerup. Because a click is a
-  // zero-length drag, single-day selection comes for free (anchor === hover).
-  const [isDragging, setIsDragging] = useState(false);
-  const [dragAnchor, setDragAnchor] = useState<string | null>(null);
-  const [dragHover, setDragHover] = useState<string | null>(null);
+  const [activeField, setActiveField] = useState<ActiveField>("start");
+  const [draftStart, setDraftStart] = useState<string | null>(
+    value?.start ?? null,
+  );
+  const [draftEnd, setDraftEnd] = useState<string | null>(value?.end ?? null);
+  const [hoverDate, setHoverDate] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const today = useMemo(() => new Date(), []);
-  const todayISO = useMemo(() => toISO(today), [today]);
+
+  const todayISO = useMemo(() => toISO(new Date()), []);
+
   const [viewYear, setViewYear] = useState(() => {
-    const anchor = value?.start ? parseISO(value.start) : today;
+    const anchor = parseISO(value?.start || min || todayISO);
     return anchor.getFullYear();
   });
   const [viewMonth, setViewMonth] = useState(() => {
-    const anchor = value?.start ? parseISO(value.start) : today;
+    const anchor = parseISO(value?.start || min || todayISO);
     return anchor.getMonth() + 1;
   });
 
-  /* Re-anchor the visible month to the current value every time we open. */
-  useEffect(() => {
-    if (!isOpen) return;
-    const anchor = value?.start ? parseISO(value.start) : today;
+  const openForField = (field: ActiveField) => {
+    const targetField: ActiveField =
+      field === "end" && !value?.start ? "start" : field;
+    const anchor = parseISO(value?.start || min || todayISO);
     setViewYear(anchor.getFullYear());
     setViewMonth(anchor.getMonth() + 1);
-  }, [isOpen, value, today]);
+    setDraftStart(value?.start ?? null);
+    setDraftEnd(value?.end ?? null);
+    setHoverDate(null);
+    setActiveField(targetField);
+    setIsOpen(true);
+  };
+
+  const handleSlotClick = (field: ActiveField) => {
+    if (isOpen && activeField === field) {
+      setIsOpen(false);
+      return;
+    }
+    if (isOpen) {
+      setActiveField(field === "end" && !draftStart ? "start" : field);
+      return;
+    }
+    openForField(field);
+  };
 
   /* Click outside closes the popover. */
   useEffect(() => {
@@ -155,25 +161,18 @@ export default function ShopDateRangePicker({
     return () => document.removeEventListener("mousedown", onDown);
   }, [isOpen]);
 
-  /* Escape closes the popover and cancels any in-flight drag. */
+  /* Escape closes the popover. */
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        setIsDragging(false);
-        setDragAnchor(null);
-        setDragHover(null);
+        setHoverDate(null);
         setIsOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [isOpen]);
-
-  const cells = useMemo(
-    () => buildCells(viewYear, viewMonth),
-    [viewYear, viewMonth],
-  );
 
   const isDisabled = useCallback(
     (date: string) => {
@@ -184,225 +183,363 @@ export default function ShopDateRangePicker({
     [min, max],
   );
 
-  /* What the calendar paints: the in-flight drag if any, otherwise the
-     committed value. Preview uses the same shape so the styling code
-     doesn't branch. */
+  const prevYM = useMemo(
+    () => prevMonth(viewYear, viewMonth),
+    [viewYear, viewMonth],
+  );
+  const nextYM = useMemo(
+    () => nextMonth(viewYear, viewMonth),
+    [viewYear, viewMonth],
+  );
+
+  const canGoPrev = useMemo(() => {
+    if (!min) return true;
+    const lastDayOfPrev = isoOf(
+      prevYM.y,
+      prevYM.m,
+      daysInMonth(prevYM.y, prevYM.m),
+    );
+    return lastDayOfPrev >= min;
+  }, [min, prevYM]);
+
+  const leftCells = useMemo(
+    () => buildMonthGrid(viewYear, viewMonth),
+    [viewYear, viewMonth],
+  );
+  const rightCells = useMemo(
+    () => buildMonthGrid(nextYM.y, nextYM.m),
+    [nextYM.y, nextYM.m],
+  );
+
+  /* Range painted on the grid (committed draft or live hover preview for End). */
   const displayRange: DateRange | null = useMemo(() => {
-    if (isDragging && dragAnchor && dragHover) {
-      const lo = dragAnchor < dragHover ? dragAnchor : dragHover;
-      const hi = dragAnchor < dragHover ? dragHover : dragAnchor;
-      return { start: lo, end: hi };
+    if (draftStart && draftEnd) {
+      return { start: draftStart, end: draftEnd };
     }
-    return value;
-  }, [isDragging, dragAnchor, dragHover, value]);
+    if (
+      activeField === "end" &&
+      draftStart &&
+      !draftEnd &&
+      hoverDate &&
+      hoverDate >= draftStart
+    ) {
+      return { start: draftStart, end: hoverDate };
+    }
+    if (draftStart) {
+      return { start: draftStart, end: draftStart };
+    }
+    return null;
+  }, [activeField, draftStart, draftEnd, hoverDate]);
 
-  /* ── Touch drag support ────────────────────────────────────────────
-     Touch pointers are implicitly captured by the element that received
-     pointerdown, so sibling day cells never fire pointerenter on mobile.
-     While dragging we listen to pointermove on window and hit-test the
-     finger position with elementFromPoint against the cell's data-date
-     attribute — restoring drag-to-select-range on touch devices.
+  const isHoverPreview =
+    activeField === "end" &&
+    !!draftStart &&
+    !draftEnd &&
+    !!hoverDate &&
+    hoverDate > draftStart;
 
-     Declared ABOVE the useEffect that registers it as a listener, so the
-     reference in that effect's body and deps array is not in the TDZ.
-     (TS2448 — "Block-scoped variable used before its declaration".)
-     Matches the ordering used in AvailabilityModal. */
-  const handlePointerMove = useCallback((e: PointerEvent) => {
-    const el = document.elementFromPoint(e.clientX, e.clientY);
-    const cell = (el as HTMLElement | null)?.closest?.(
-      "button[data-date]",
-    ) as HTMLElement | null;
-    if (!cell || cell.dataset.selectable !== "true") return;
-    const dateStr = cell.dataset.date;
-    if (dateStr) setDragHover(dateStr);
-  }, []);
+  const durationDays = displayRange
+    ? diffDaysInclusive(displayRange.start, displayRange.end)
+    : 0;
 
-  /* Commit on window pointerup — works even if the pointer releases
-     outside the calendar or outside the button it started on. */
-  useEffect(() => {
-    if (!isDragging) return;
-    const onUp = () => {
-      if (dragAnchor && dragHover) {
-        const lo = dragAnchor < dragHover ? dragAnchor : dragHover;
-        const hi = dragAnchor < dragHover ? dragHover : dragAnchor;
-        onChange({ start: lo, end: hi });
-      }
-      setIsDragging(false);
-      setDragAnchor(null);
-      setDragHover(null);
-    };
-    const onCancel = () => {
-      setIsDragging(false);
-      setDragAnchor(null);
-      setDragHover(null);
-    };
-    window.addEventListener("pointermove", handlePointerMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onCancel);
-    return () => {
-      window.removeEventListener("pointermove", handlePointerMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onCancel);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isDragging, dragAnchor, dragHover, onChange, handlePointerMove]);
-
-  const goPrev = () => {
-    const p = prevMonth(viewYear, viewMonth);
-    setViewYear(p.y);
-    setViewMonth(p.m);
-  };
-  const goNext = () => {
-    const n = nextMonth(viewYear, viewMonth);
-    setViewYear(n.y);
-    setViewMonth(n.m);
-  };
-  const handlePointerDown = (date: string) => {
+  const handleDayClick = (date: string) => {
     if (isDisabled(date)) return;
-    setDragAnchor(date);
-    setDragHover(date);
-    setIsDragging(true);
+    if (activeField === "start") {
+      setDraftStart(date);
+      setDraftEnd(null);
+      setHoverDate(null);
+      setActiveField("end");
+      return;
+    }
+
+    if (!draftStart || date < draftStart) {
+      setDraftStart(date);
+      setDraftEnd(null);
+      setHoverDate(null);
+      setActiveField("end");
+      return;
+    }
+
+    setDraftEnd(date);
+    setHoverDate(null);
+    onChange({ start: draftStart, end: date });
+    setIsOpen(false);
   };
-  const handlePointerEnter = (date: string) => {
-    if (!isDragging) return;
-    setDragHover(date);
-  };
+
   const handleClear = () => {
+    setDraftStart(null);
+    setDraftEnd(null);
+    setHoverDate(null);
     onChange(null);
     setIsOpen(false);
   };
-  const handleToday = () => {
-    if (isDisabled(todayISO)) return;
-    onChange({ start: todayISO, end: todayISO });
+
+  const handleApply = () => {
+    if (!draftStart) return;
+    onChange({ start: draftStart, end: draftEnd || draftStart });
     setIsOpen(false);
   };
 
+  const renderMonth = (
+    year: number,
+    month: number,
+    cells: GridCell[],
+    showPrevNav: boolean,
+    showNextNav: boolean,
+    hideOnMobile?: boolean,
+  ) => (
+    <div className={hideOnMobile ? "hidden sm:block" : ""}>
+      {/* Month header */}
+      <div className="flex items-center justify-between mb-3">
+        {showPrevNav ? (
+          <button
+            type="button"
+            onClick={() => {
+              if (!canGoPrev) return;
+              setViewYear(prevYM.y);
+              setViewMonth(prevYM.m);
+            }}
+            disabled={!canGoPrev}
+            aria-label="Previous month"
+            className="w-7 h-7 flex items-center justify-center text-store-fg-muted hover:text-store-fg hover:bg-store-hover/60 transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+          >
+            <ChevronLeft className="w-4 h-4" strokeWidth={1.6} />
+          </button>
+        ) : (
+          <span className="w-7 h-7" aria-hidden />
+        )}
+
+        <span className="font-serif text-[15px] text-store-fg tracking-[0.005em]">
+          {monthLabel(year, month)}
+        </span>
+
+        {showNextNav ? (
+          <button
+            type="button"
+            onClick={() => {
+              setViewYear(nextYM.y);
+              setViewMonth(nextYM.m);
+            }}
+            aria-label="Next month"
+            className="w-7 h-7 flex items-center justify-center text-store-fg-muted hover:text-store-fg hover:bg-store-hover/60 transition-colors cursor-pointer"
+          >
+            <ChevronRight className="w-4 h-4" strokeWidth={1.6} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              setViewYear(nextYM.y);
+              setViewMonth(nextYM.m);
+            }}
+            aria-label="Next month"
+            className="w-7 h-7 flex sm:hidden items-center justify-center text-store-fg-muted hover:text-store-fg hover:bg-store-hover/60 transition-colors cursor-pointer"
+          >
+            <ChevronRight className="w-4 h-4" strokeWidth={1.6} />
+          </button>
+        )}
+        {!showNextNav && <span className="hidden sm:block w-7 h-7" aria-hidden />}
+      </div>
+
+      {/* Weekday row — Monday first */}
+      <div className="grid grid-cols-7 mb-1">
+        {["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((d) => (
+          <div
+            key={d}
+            className="text-center text-[10px] tracking-[0.14em] uppercase text-store-fg-subtle py-1"
+          >
+            {d}
+          </div>
+        ))}
+      </div>
+
+      {/* Day grid */}
+      <div
+        className="grid grid-cols-7 select-none"
+        onMouseLeave={() => setHoverDate(null)}
+      >
+        {cells.map((cell, i) => {
+          if (!cell.date || cell.dayNum === null) {
+            return <div key={`blank-${i}`} className="aspect-square" />;
+          }
+
+          const date = cell.date;
+          const isStart = displayRange?.start === date;
+          const isEnd = displayRange?.end === date;
+          const isEdge = isStart || isEnd;
+          const isBetween =
+            !!displayRange &&
+            date > displayRange.start &&
+            date < displayRange.end;
+          const col = i % 7;
+          const rowStart = col === 0;
+          const rowEnd = col === 6;
+
+          const roundLeft = isStart || (isBetween && rowStart);
+          const roundRight = isEnd || (isBetween && rowEnd);
+          const disabled = isDisabled(date);
+          const isToday = date === todayISO;
+
+          let cls =
+            "absolute top-1 bottom-1 left-0 right-0 flex items-center justify-center text-[12.5px] transition-colors duration-100";
+          if (roundLeft && roundRight) cls += " rounded-sm";
+          else if (roundLeft) cls += " rounded-l-sm";
+          else if (roundRight) cls += " rounded-r-sm";
+
+          if (disabled) {
+            cls += " text-store-fg-subtle/40 cursor-not-allowed";
+          } else if (isEdge) {
+            cls +=
+              isEnd && isHoverPreview
+                ? " bg-store-accent/70 text-white font-medium cursor-pointer z-10"
+                : " bg-store-accent text-white font-medium cursor-pointer z-10";
+          } else if (isBetween) {
+            cls +=
+              " bg-store-accent/15 text-store-fg hover:bg-store-accent/25 cursor-pointer";
+          } else if (isToday) {
+            cls +=
+              " text-store-fg font-medium ring-1 ring-store-accent/40 ring-inset hover:bg-store-hover cursor-pointer";
+          } else {
+            cls += " text-store-fg hover:bg-store-hover cursor-pointer";
+          }
+
+          return (
+            <div key={date} className="relative aspect-square">
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => handleDayClick(date)}
+                onMouseEnter={() => {
+                  if (!disabled) setHoverDate(date);
+                }}
+                className={cls}
+                aria-label={date}
+                aria-pressed={isEdge}
+              >
+                {cell.dayNum}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  const stepPrompt =
+    activeField === "start" ? "Select start date" : "Select end date";
+
   return (
     <div ref={containerRef} className={`relative ${className}`}>
-      {/* Trigger — button, not a native date input, so no browser picker */}
-      <button
-        type="button"
-        onClick={() => setIsOpen((v) => !v)}
-        aria-haspopup="dialog"
-        aria-expanded={isOpen}
-        className="w-full h-11 flex items-center justify-between text-[12px] tracking-wider bg-transparent border border-store-border-strong pl-3.5 pr-3.5 text-store-fg focus:outline-none focus:border-store-accent transition-colors duration-150 cursor-pointer"
+      {/* Split Start | End flight-style trigger */}
+      <div
+        className={`w-full h-11 flex items-stretch bg-transparent border transition-colors duration-150 ${
+          isOpen
+            ? "border-store-accent"
+            : "border-store-border-strong hover:border-store-fg-muted"
+        }`}
       >
-        <span className={`truncate ${value ? "" : "text-[#B4B8A8] uppercase"}`}>
-          {value ? fmtRange(value) : placeholder}
-        </span>
-        <Calendar
-          className="w-4 h-4 text-store-fg-muted flex-shrink-0 ml-2"
-          strokeWidth={1.5}
-        />
-      </button>
-      {/* Popover calendar */}
+        {/* Start slot */}
+        <button
+          type="button"
+          onClick={() => handleSlotClick("start")}
+          aria-haspopup="dialog"
+          aria-expanded={isOpen && activeField === "start"}
+          className={`flex-1 min-w-0 px-3 flex flex-col justify-center text-left transition-colors cursor-pointer relative ${
+            isOpen && activeField === "start"
+              ? "bg-store-hover/40 shadow-[inset_0_-2px_0_0_var(--color-store-accent)]"
+              : "hover:bg-store-hover/25"
+          }`}
+        >
+          <span className="text-[9px] tracking-[0.16em] uppercase text-store-fg-subtle leading-none mb-1">
+            {startLabel}
+          </span>
+          <span
+            className={`text-[12px] tracking-wider truncate leading-none ${
+              value?.start ? "text-store-fg font-medium" : "text-[#B4B8A8]"
+            }`}
+          >
+            {value?.start ? fmtSingle(value.start) : startPlaceholder}
+          </span>
+        </button>
+
+        {/* End slot + clear/calendar icon */}
+        <div
+          className={`flex-1 min-w-0 flex items-center border-l border-store-border-strong transition-colors ${
+            isOpen && activeField === "end"
+              ? "bg-store-hover/40 shadow-[inset_0_-2px_0_0_var(--color-store-accent)]"
+              : "hover:bg-store-hover/25"
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => handleSlotClick("end")}
+            aria-haspopup="dialog"
+            aria-expanded={isOpen && activeField === "end"}
+            className="flex-1 min-w-0 h-full pl-3 pr-1 flex flex-col justify-center text-left cursor-pointer"
+          >
+            <span className="text-[9px] tracking-[0.16em] uppercase text-store-fg-subtle leading-none mb-1">
+              {endLabel}
+            </span>
+            <span
+              className={`text-[12px] tracking-wider truncate leading-none ${
+                value?.end ? "text-store-fg font-medium" : "text-[#B4B8A8]"
+              }`}
+            >
+              {value?.end ? fmtSingle(value.end) : endPlaceholder}
+            </span>
+          </button>
+
+          {value ? (
+            <button
+              type="button"
+              onClick={handleClear}
+              aria-label="Clear dates"
+              className="px-2.5 h-full flex items-center justify-center text-store-fg-muted hover:text-store-fg transition-colors cursor-pointer flex-shrink-0"
+            >
+              <X className="w-3.5 h-3.5" strokeWidth={1.6} />
+            </button>
+          ) : (
+            <span
+              className="pr-3 pl-1 flex items-center text-store-fg-muted pointer-events-none flex-shrink-0"
+              aria-hidden
+            >
+              <Calendar className="w-4 h-4" strokeWidth={1.5} />
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Dual-month popover calendar */}
       {isOpen && (
         <div
           role="dialog"
           aria-label="Choose a date range"
-          className="absolute z-50 mt-2 left-0 bg-[#FBFBF9] border border-store-border-strong shadow-[0_8px_24px_rgba(0,0,0,0.08)] p-4 w-[320px]"
+          className="absolute z-50 mt-2 left-0 bg-[#FBFBF9] border border-store-border-strong shadow-[0_8px_24px_rgba(0,0,0,0.08)] p-4 sm:p-5 w-[320px] sm:w-[612px] max-w-[calc(100vw-3rem)]"
         >
-          {/* Month header */}
-          <div className="flex items-center justify-between mb-3">
-            <button
-              type="button"
-              onClick={goPrev}
-              aria-label="Previous month"
-              className="w-7 h-7 flex items-center justify-center text-store-fg-muted hover:text-store-fg hover:bg-store-hover/60 transition-colors cursor-pointer"
-            >
-              <ChevronLeft className="w-4 h-4" strokeWidth={1.6} />
-            </button>
-            <span className="font-serif text-[15px] text-store-fg tracking-[0.005em]">
-              {monthLabel(viewYear, viewMonth)}
+          {/* Active step + live duration indicator */}
+          <div className="flex items-center justify-between gap-3 pb-3 mb-3 border-b border-store-border">
+            <span className="text-[11px] tracking-[0.16em] uppercase text-store-fg-muted">
+              {stepPrompt}
             </span>
-            <button
-              type="button"
-              onClick={goNext}
-              aria-label="Next month"
-              className="w-7 h-7 flex items-center justify-center text-store-fg-muted hover:text-store-fg hover:bg-store-hover/60 transition-colors cursor-pointer"
-            >
-              <ChevronRight className="w-4 h-4" strokeWidth={1.6} />
-            </button>
+            {displayRange && (
+              <span className="text-[11px] tracking-[0.06em] text-store-fg font-medium">
+                {fmtSingle(displayRange.start)}
+                {displayRange.end !== displayRange.start &&
+                  ` → ${fmtSingle(displayRange.end)}`}
+                <span className="text-store-fg-muted font-normal">
+                  {" "}
+                  · {durationDays} {durationDays === 1 ? "day" : "days"}
+                </span>
+              </span>
+            )}
           </div>
-          {/* Weekday row — Monday first */}
-          <div className="grid grid-cols-7 mb-1">
-            {["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((d) => (
-              <div
-                key={d}
-                className="text-center text-[10px] tracking-[0.14em] uppercase text-store-fg-subtle py-1"
-              >
-                {d}
-              </div>
-            ))}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+            {renderMonth(viewYear, viewMonth, leftCells, true, false, false)}
+            {renderMonth(nextYM.y, nextYM.m, rightCells, false, true, true)}
           </div>
-          {/* Day grid — no gap so range bands connect across cells */}
-          <div className="grid grid-cols-7 select-none">
-            {cells.map((cell, i) => {
-              const isStart = displayRange?.start === cell.date;
-              const isEnd = displayRange?.end === cell.date;
-              const isEdge = isStart || isEnd;
-              const isBetween =
-                !!displayRange &&
-                cell.date > displayRange.start &&
-                cell.date < displayRange.end;
-              const col = i % 7;
-              const rowStart = col === 0;
-              const rowEnd = col === 6;
-              /* Rounding: true edge cells round their outer side; between
-                 cells round when they're at a row boundary so the band
-                 looks continuous across week wraps. */
-              const roundLeft = isStart || (isBetween && rowStart);
-              const roundRight = isEnd || (isBetween && rowEnd);
-              const disabled = isDisabled(cell.date);
-              const isOutside = cell.owner !== "current";
-              const isToday = cell.date === todayISO;
-              let cls =
-                "absolute top-1 bottom-1 left-0 right-0 flex items-center justify-center text-[12.5px] transition-colors duration-100";
-              if (roundLeft && roundRight) cls += " rounded-sm";
-              else if (roundLeft) cls += " rounded-l-sm";
-              else if (roundRight) cls += " rounded-r-sm";
-              if (disabled) {
-                cls += " text-store-fg-subtle/40 cursor-not-allowed";
-              } else if (isEdge) {
-                cls +=
-                  " bg-store-accent text-white font-medium cursor-pointer z-10";
-              } else if (isBetween) {
-                cls +=
-                  " bg-store-accent/15 text-store-fg hover:bg-store-accent/25 cursor-pointer";
-              } else if (isOutside) {
-                cls +=
-                  " text-store-fg-subtle/50 hover:bg-store-hover/60 cursor-pointer";
-              } else if (isToday) {
-                cls +=
-                  " text-store-fg font-medium ring-1 ring-store-accent/40 ring-inset hover:bg-store-hover cursor-pointer";
-              } else {
-                cls += " text-store-fg hover:bg-store-hover cursor-pointer";
-              }
-              return (
-                <div key={cell.date} className="relative aspect-square">
-                  <button
-                    type="button"
-                    disabled={disabled}
-                    data-date={cell.date}
-                    data-selectable={!disabled ? "true" : "false"}
-                    onPointerDown={() => handlePointerDown(cell.date)}
-                    onPointerEnter={() => handlePointerEnter(cell.date)}
-                    className={cls}
-                    style={{ touchAction: "none" }}
-                    aria-label={cell.date}
-                    aria-pressed={isEdge}
-                  >
-                    {cell.dayNum}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-          {/* Hint row */}
-          <p className="mt-2 text-[10.5px] text-store-fg-subtle leading-snug">
-            Click a day, or drag across days to select a range.
-          </p>
-          {/* Footer — clear / today */}
+
+          {/* Footer — clear / apply */}
           <div className="flex items-center justify-between mt-3 pt-3 border-t border-store-border">
             <button
               type="button"
@@ -413,11 +550,11 @@ export default function ShopDateRangePicker({
             </button>
             <button
               type="button"
-              onClick={handleToday}
-              disabled={isDisabled(todayISO)}
+              onClick={handleApply}
+              disabled={!draftStart}
               className="text-[10.5px] tracking-[0.16em] uppercase text-store-accent hover:text-store-accent-hover transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              Today
+              Apply
             </button>
           </div>
         </div>

@@ -85,6 +85,9 @@ export default function ShopClient({ items, facets, initial }: Props) {
   const [fittingRange, setFittingRange] = useState<DateRange | null>(null);
   const [fittingSession, setFittingSession] = useState("");
 
+  const todayISO = useMemo(() => isoNDaysAgo(0), []);
+  const tomorrowISO = useMemo(() => isoNDaysAgo(-1), []);
+
   const [filters, setFilters] = useState<FilterState>({
     brands: initial.brand ? initial.brand.split(",").filter(Boolean) : [],
     sizes: initial.size ? initial.size.split(",").filter(Boolean) : [],
@@ -337,7 +340,8 @@ export default function ShopClient({ items, facets, initial }: Props) {
                 <ShopDateRangePicker
                   value={rentRange}
                   onChange={setRentRange}
-                  className="w-[280px]"
+                  min={todayISO}
+                  className="w-full sm:w-[340px]"
                 />
               </div>
             ) : (
@@ -349,7 +353,8 @@ export default function ShopClient({ items, facets, initial }: Props) {
                   <ShopDateRangePicker
                     value={fittingRange}
                     onChange={setFittingRange}
-                    className="w-[280px]"
+                    min={tomorrowISO}
+                    className="w-full sm:w-[340px]"
                   />
                 </div>
 
