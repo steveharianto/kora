@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Calendar, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { getWeekSlots, type WeekGrid } from "@/app/actions/storefront";
 
 export interface SlotSelection {
@@ -26,6 +26,10 @@ const ALL_ROWS = [
   ["17:00", "18:00"],
 ] as const;
 
+const CAL_DOW_LABELS = ["M", "T", "W", "T", "F", "S", "S"] as const;
+const PREFETCH_DAYS = 112; // 16 weeks silent background prefetch
+const CHUNK_DAYS = 28; // 4-week fetch if user jumps beyond prefetch window
+
 function toISO(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
@@ -45,6 +49,9 @@ function startOfWeekMonday(dateStr: string) {
   d.setDate(d.getDate() + offset);
   return toISO(d);
 }
+function monthStartISO(year: number, month: number) {
+  return `${year}-${String(month + 1).padStart(2, "0")}-01`;
+}
 
 function getInitialWeekStart(): string {
   const todayStr = toISO(new Date());
@@ -55,6 +62,63 @@ function getInitialWeekStart(): string {
   return hasFutureDay ? thisWeek : addDays(thisWeek, 7);
 }
 
+function firstBookableWeekOfMonth(
+  year: number,
+  month: number,
+  todayStr: string,
+  minWeekStart: string,
+): { weekStart: string; focusDay: string } {
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  for (let day = 1; day <= daysInMonth; day++) {
+    const dt = new Date(year, month, day);
+    const iso = toISO(dt);
+    if (iso > todayStr && dt.getDay() !== 0) {
+      const monday = startOfWeekMonday(iso);
+      return {
+        weekStart: monday < minWeekStart ? minWeekStart : monday,
+        focusDay: iso,
+      };
+    }
+  }
+  const fallback = startOfWeekMonday(monthStartISO(year, month));
+  return {
+    weekStart: fallback < minWeekStart ? minWeekStart : fallback,
+    focusDay: monthStartISO(year, month),
+  };
+}
+
+function fmtMonthYearHeader(weekStart: string) {
+  const start = parseISO(weekStart);
+  const end = parseISO(addDays(weekStart, 6));
+  const sameYear = start.getFullYear() === end.getFullYear();
+  const sameMonth = sameYear && start.getMonth() === end.getMonth();
+
+  if (sameMonth) {
+    return start.toLocaleDateString("en-GB", {
+      month: "long",
+      year: "numeric",
+    });
+  }
+  if (sameYear) {
+    return `${start.toLocaleDateString("en-GB", { month: "short" })} – ${end.toLocaleDateString("en-GB", { month: "short", year: "numeric" })}`;
+  }
+  return `${start.toLocaleDateString("en-GB", { month: "short", year: "numeric" })} – ${end.toLocaleDateString("en-GB", { month: "short", year: "numeric" })}`;
+}
+
+function buildCalendarCells(year: number, month: number): (string | null)[] {
+  const firstDay = new Date(year, month, 1);
+  const offset = firstDay.getDay() === 0 ? 6 : firstDay.getDay() - 1;
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const cells: (string | null)[] = Array(offset).fill(null);
+  for (let day = 1; day <= daysInMonth; day++) {
+    cells.push(toISO(new Date(year, month, day)));
+  }
+  while (cells.length % 7 !== 0) {
+    cells.push(null);
+  }
+  return cells;
+}
+
 const DESKTOP_GRID =
   "grid grid-cols-[40px_repeat(7,minmax(72px,1fr))_40px] items-center gap-2";
 
@@ -63,7 +127,10 @@ export default function WeekSlotPicker({
   onChange,
   excludeFittingId,
 }: Props) {
-  const [weekStart, setWeekStart] = useState(getInitialWeekStart);
+  const initialWeekStart = useMemo(() => getInitialWeekStart(), []);
+  const todayStr = useMemo(() => toISO(new Date()), []);
+
+  const [weekStart, setWeekStart] = useState(initialWeekStart);
   const [grid, setGrid] = useState<WeekGrid>({});
   const [loading, setLoading] = useState(false);
 
@@ -71,25 +138,142 @@ export default function WeekSlotPicker({
   // visible week that has bookable slots (falls back to Monday).
   const [mobileDay, setMobileDay] = useState<string | null>(null);
 
+  // Mini month-calendar popover state.
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const weekEndInit = useMemo(
+    () => parseISO(addDays(initialWeekStart, 6)),
+    [initialWeekStart],
+  );
+  const [calYear, setCalYear] = useState(weekEndInit.getFullYear());
+  const [calMonth, setCalMonth] = useState(weekEndInit.getMonth());
+  const calPopoverRef = useRef<HTMLDivElement | null>(null);
+
+  // Client-side week cache + background prefetch tracking.
+  const cacheRef = useRef<WeekGrid>({});
+  const prefetchedRef = useRef(false);
+  const inFlightPrefetchRef = useRef<{
+    start: string;
+    end: string;
+    promise: Promise<void>;
+  } | null>(null);
+  const mountedRef = useRef(true);
+  const excludeIdRef = useRef(excludeFittingId);
+
   useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    (async () => {
-      const g = await getWeekSlots(weekStart, excludeFittingId);
-      if (!cancelled) {
-        setGrid(g);
-        setLoading(false);
-      }
-    })();
+    mountedRef.current = true;
     return () => {
-      cancelled = true;
+      mountedRef.current = false;
     };
-  }, [weekStart, excludeFittingId]);
+  }, []);
+
+  // Reset cache only when excludeFittingId actually changes.
+  useEffect(() => {
+    if (excludeIdRef.current === excludeFittingId) return;
+    excludeIdRef.current = excludeFittingId;
+    cacheRef.current = {};
+    prefetchedRef.current = false;
+    inFlightPrefetchRef.current = null;
+    setGrid({});
+  }, [excludeFittingId]);
 
   const weekDays = useMemo(
     () => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)),
     [weekStart],
   );
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const hasAllDays = weekDays.every((d) =>
+      Object.prototype.hasOwnProperty.call(cacheRef.current, d),
+    );
+    if (hasAllDays) {
+      setLoading(false);
+      return;
+    }
+
+    const activePrefetch = inFlightPrefetchRef.current;
+    if (
+      activePrefetch &&
+      weekDays[0] >= activePrefetch.start &&
+      weekDays[6] <= activePrefetch.end
+    ) {
+      setLoading(true);
+      activePrefetch.promise.then(() => {
+        if (!cancelled) setLoading(false);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    setLoading(true);
+
+    if (!prefetchedRef.current) {
+      const capturedExclude = excludeFittingId;
+      getWeekSlots(weekStart, capturedExclude, 7)
+        .then((firstWeek) => {
+          if (cancelled || excludeIdRef.current !== capturedExclude) return;
+          cacheRef.current = { ...cacheRef.current, ...firstWeek };
+          setGrid({ ...cacheRef.current });
+          setLoading(false);
+
+          if (!prefetchedRef.current) {
+            prefetchedRef.current = true;
+            const pfStart = addDays(weekStart, 7);
+            const pfEnd = addDays(pfStart, PREFETCH_DAYS - 1);
+            const promise = getWeekSlots(
+              pfStart,
+              capturedExclude,
+              PREFETCH_DAYS,
+            )
+              .then((restGrid) => {
+                if (
+                  !mountedRef.current ||
+                  excludeIdRef.current !== capturedExclude
+                ) {
+                  return;
+                }
+                cacheRef.current = { ...cacheRef.current, ...restGrid };
+                setGrid({ ...cacheRef.current });
+              })
+              .finally(() => {
+                if (inFlightPrefetchRef.current?.promise === promise) {
+                  inFlightPrefetchRef.current = null;
+                }
+              });
+            inFlightPrefetchRef.current = {
+              start: pfStart,
+              end: pfEnd,
+              promise,
+            };
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setLoading(false);
+        });
+
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const capturedExclude = excludeFittingId;
+    getWeekSlots(weekStart, capturedExclude, CHUNK_DAYS)
+      .then((chunk) => {
+        if (cancelled || excludeIdRef.current !== capturedExclude) return;
+        cacheRef.current = { ...cacheRef.current, ...chunk };
+        setGrid({ ...cacheRef.current });
+        setLoading(false);
+      })
+      .catch(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [weekStart, weekDays, excludeFittingId]);
 
   // Re-pick mobile day whenever the week changes (or the current
   // selection isn't in the newly-shown week).
@@ -99,11 +283,279 @@ export default function WeekSlotPicker({
     setMobileDay(firstWithSlots || weekDays[0]);
   }, [weekDays, grid, mobileDay]);
 
-  const goPrevWeek = () => setWeekStart((w) => addDays(w, -7));
+  // Close mini calendar popover on outside click.
+  useEffect(() => {
+    if (!calendarOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (
+        calPopoverRef.current &&
+        !calPopoverRef.current.contains(e.target as Node)
+      ) {
+        setCalendarOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    return () => document.removeEventListener("mousedown", onMouseDown);
+  }, [calendarOpen]);
+
+  const weekStartDate = parseISO(weekStart);
+  const weekEndDate = parseISO(addDays(weekStart, 6));
+  const spansMultipleMonths =
+    weekStartDate.getMonth() !== weekEndDate.getMonth() ||
+    weekStartDate.getFullYear() !== weekEndDate.getFullYear();
+
+  const anchorYear = weekEndDate.getFullYear();
+  const anchorMonth = weekEndDate.getMonth();
+  const minYear = weekEndInit.getFullYear();
+  const minMonth = weekEndInit.getMonth();
+
+  const canGoPrevWeek = weekStart > initialWeekStart;
+  const canGoPrevMonth =
+    anchorYear > minYear ||
+    (anchorYear === minYear && anchorMonth > minMonth);
+  const canGoPrevCalMonth =
+    calYear > minYear || (calYear === minYear && calMonth > minMonth);
+
+  const goPrevWeek = () => {
+    if (!canGoPrevWeek) return;
+    setWeekStart((w) => {
+      const prev = addDays(w, -7);
+      return prev < initialWeekStart ? initialWeekStart : prev;
+    });
+  };
   const goNextWeek = () => setWeekStart((w) => addDays(w, 7));
+
+  const jumpMonth = (delta: -1 | 1) => {
+    if (delta === -1 && !canGoPrevMonth) return;
+    const target = new Date(anchorYear, anchorMonth + delta, 1);
+    const ty = target.getFullYear();
+    const tm = target.getMonth();
+    if (ty < minYear || (ty === minYear && tm <= minMonth)) {
+      setWeekStart(initialWeekStart);
+      setMobileDay(null);
+      setCalYear(minYear);
+      setCalMonth(minMonth);
+      return;
+    }
+    const { weekStart: targetWeek, focusDay } = firstBookableWeekOfMonth(
+      ty,
+      tm,
+      todayStr,
+      initialWeekStart,
+    );
+    setWeekStart(targetWeek);
+    setMobileDay(focusDay);
+    setCalYear(ty);
+    setCalMonth(tm);
+  };
+
+  const toggleCalendar = () => {
+    setCalendarOpen((prev) => {
+      if (!prev) {
+        setCalYear(anchorYear);
+        setCalMonth(anchorMonth);
+      }
+      return !prev;
+    });
+  };
+
+  const shiftCalMonth = (delta: -1 | 1) => {
+    if (delta === -1 && !canGoPrevCalMonth) return;
+    const next = new Date(calYear, calMonth + delta, 1);
+    setCalYear(next.getFullYear());
+    setCalMonth(next.getMonth());
+  };
+
+  const goToThisWeek = () => {
+    setWeekStart(initialWeekStart);
+    setMobileDay(null);
+    setCalendarOpen(false);
+  };
+
+  const calCells = useMemo(
+    () => buildCalendarCells(calYear, calMonth),
+    [calYear, calMonth],
+  );
+  const calTitle = useMemo(
+    () =>
+      new Date(calYear, calMonth, 1).toLocaleDateString("en-GB", {
+        month: "long",
+        year: "numeric",
+      }),
+    [calYear, calMonth],
+  );
 
   return (
     <div className="border border-store-border-strong p-4 sm:p-5 relative">
+      {/* ── SHARED MONTH HEADER, QUICK JUMP & MINI CALENDAR ───────────── */}
+      <div
+        ref={calPopoverRef}
+        className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b border-store-border relative"
+      >
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            disabled={!canGoPrevMonth}
+            onClick={() => jumpMonth(-1)}
+            aria-label="Previous month"
+            title="Previous month"
+            className={`p-1.5 border border-store-border transition-colors ${
+              canGoPrevMonth
+                ? "text-store-fg-muted hover:text-store-fg hover:border-store-fg-muted cursor-pointer"
+                : "text-store-fg-subtle opacity-30 cursor-not-allowed"
+            }`}
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleCalendar}
+            aria-expanded={calendarOpen}
+            aria-label="Choose date from calendar"
+            className="flex items-center gap-2 px-2.5 py-1 hover:bg-store-hover/50 transition-colors cursor-pointer"
+          >
+            <Calendar className="w-4 h-4 text-store-accent flex-shrink-0" />
+            <span className="font-serif text-[20px] sm:text-[22px] text-store-fg leading-none">
+              {fmtMonthYearHeader(weekStart)}
+            </span>
+            <ChevronDown
+              className={`w-4 h-4 text-store-fg-muted transition-transform duration-150 ${
+                calendarOpen ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => jumpMonth(1)}
+            aria-label="Next month"
+            title="Next month"
+            className="p-1.5 border border-store-border text-store-fg-muted hover:text-store-fg hover:border-store-fg-muted transition-colors cursor-pointer"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-[11.5px] text-store-fg-muted hidden sm:inline">
+            {fmtWeekRange(weekStart)}
+          </span>
+
+          {weekStart !== initialWeekStart && (
+            <button
+              type="button"
+              onClick={goToThisWeek}
+              className="text-[10.5px] tracking-[0.14em] uppercase border border-store-border-strong px-2.5 py-1.5 text-store-fg-muted hover:text-store-fg hover:border-store-fg transition-colors cursor-pointer"
+            >
+              This Week
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={toggleCalendar}
+            className={`text-[10.5px] tracking-[0.14em] uppercase border px-2.5 py-1.5 flex items-center gap-1.5 transition-colors cursor-pointer ${
+              calendarOpen
+                ? "border-store-accent bg-store-accent text-white"
+                : "border-store-border-strong text-store-fg hover:border-store-fg"
+            }`}
+          >
+            <Calendar className="w-3.5 h-3.5" />
+            Calendar
+          </button>
+        </div>
+
+        {calendarOpen && (
+          <div className="absolute top-full left-0 right-0 sm:right-auto sm:w-[310px] mt-2 z-20 bg-store-surface border border-store-border-strong shadow-[0_14px_36px_rgba(0,0,0,0.14)] p-4 kora-toast-enter">
+            <div className="flex items-center justify-between mb-3">
+              <button
+                type="button"
+                disabled={!canGoPrevCalMonth}
+                onClick={() => shiftCalMonth(-1)}
+                aria-label="Previous calendar month"
+                className={`p-1 transition-colors ${
+                  canGoPrevCalMonth
+                    ? "text-store-fg-muted hover:text-store-fg cursor-pointer"
+                    : "text-store-fg-subtle opacity-30 cursor-not-allowed"
+                }`}
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <span className="font-serif text-[18px] text-store-fg">
+                {calTitle}
+              </span>
+              <button
+                type="button"
+                onClick={() => shiftCalMonth(1)}
+                aria-label="Next calendar month"
+                className="p-1 text-store-fg-muted hover:text-store-fg transition-colors cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-7 gap-1 text-center text-[10px] tracking-[0.14em] text-store-fg-muted mb-1.5">
+              {CAL_DOW_LABELS.map((lbl, idx) => (
+                <div key={idx} className="py-1">
+                  {lbl}
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-7 gap-1">
+              {calCells.map((dateStr, idx) => {
+                if (!dateStr) return <div key={`empty-${idx}`} />;
+                const dt = parseISO(dateStr);
+                const isDisabled = dateStr <= todayStr || dt.getDay() === 0;
+                const isSelected = value?.date === dateStr;
+                const isVisibleWeek = weekDays.includes(dateStr);
+                const cachedSlots = grid[dateStr];
+                const hasCachedAvail =
+                  Array.isArray(cachedSlots) &&
+                  cachedSlots.some((s) => s.available);
+
+                return (
+                  <button
+                    key={dateStr}
+                    type="button"
+                    disabled={isDisabled}
+                    onClick={() => {
+                      if (isDisabled) return;
+                      setWeekStart(startOfWeekMonday(dateStr));
+                      setMobileDay(dateStr);
+                      setCalendarOpen(false);
+                    }}
+                    className={`relative h-9 text-[12px] flex flex-col items-center justify-center transition-colors ${
+                      isDisabled
+                        ? "text-store-fg-subtle opacity-35 cursor-not-allowed"
+                        : isSelected
+                          ? "bg-store-accent text-white font-medium cursor-pointer"
+                          : isVisibleWeek
+                            ? "bg-store-accent/15 text-store-fg hover:bg-store-accent/25 cursor-pointer"
+                            : "text-store-fg hover:bg-store-hover cursor-pointer"
+                    }`}
+                  >
+                    <span className="leading-none">{dt.getDate()}</span>
+                    {hasCachedAvail && !isDisabled && (
+                      <span
+                        className={`w-1 h-1 rounded-full mt-1 ${
+                          isSelected ? "bg-white" : "bg-store-accent"
+                        }`}
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <p className="text-[10.5px] text-store-fg-muted mt-3 pt-2.5 border-t border-store-border text-center">
+              Sundays closed · Pick any day to jump to its week
+            </p>
+          </div>
+        )}
+      </div>
+
       {/* ── MOBILE LAYOUT (< md) ────────────────────────────────────────
           One day at a time. Day pills across the top, slots stacked below. */}
       <div className="md:hidden">
@@ -111,8 +563,13 @@ export default function WeekSlotPicker({
         <div className="flex items-center justify-between mb-4">
           <button
             type="button"
+            disabled={!canGoPrevWeek}
             onClick={goPrevWeek}
-            className="text-store-fg-muted hover:text-store-fg cursor-pointer p-1"
+            className={`p-1 transition-colors ${
+              canGoPrevWeek
+                ? "text-store-fg-muted hover:text-store-fg cursor-pointer"
+                : "text-store-fg-subtle opacity-30 cursor-not-allowed"
+            }`}
             aria-label="Previous week"
           >
             <ChevronLeft className="w-5 h-5" />
@@ -137,6 +594,9 @@ export default function WeekSlotPicker({
               const dt = parseISO(d);
               const dow = dt.toLocaleDateString("en-GB", { weekday: "short" });
               const dayNum = String(dt.getDate()).padStart(2, "0");
+              const monthTag = dt.toLocaleDateString("en-GB", {
+                month: "short",
+              });
               const isActive = mobileDay === d;
               const daySlots = grid[d] || [];
               const hasAnyAvailable = daySlots.some((s) => s.available);
@@ -158,7 +618,7 @@ export default function WeekSlotPicker({
                   }`}
                 >
                   <span className="block text-[10px] tracking-[0.14em] uppercase opacity-80">
-                    {dow}
+                    {spansMultipleMonths ? `${dow} · ${monthTag}` : dow}
                   </span>
                   <span className="block font-serif text-[16px] mt-0.5">
                     {dayNum}
@@ -220,13 +680,18 @@ export default function WeekSlotPicker({
       </div>
 
       {/* ── DESKTOP LAYOUT (≥ md) ───────────────────────────────────────
-          Existing 7-day week grid. Unchanged. */}
+          7-day week grid with month context. */}
       <div className="hidden md:block">
         <div className={`${DESKTOP_GRID} mb-4`}>
           <button
             type="button"
+            disabled={!canGoPrevWeek}
             onClick={goPrevWeek}
-            className="text-store-fg-muted hover:text-store-fg cursor-pointer flex items-center justify-center"
+            className={`flex items-center justify-center transition-colors ${
+              canGoPrevWeek
+                ? "text-store-fg-muted hover:text-store-fg cursor-pointer"
+                : "text-store-fg-subtle opacity-30 cursor-not-allowed"
+            }`}
             aria-label="Previous week"
           >
             <ChevronLeft className="w-5 h-5" />
@@ -234,10 +699,11 @@ export default function WeekSlotPicker({
           {weekDays.map((d) => {
             const dt = parseISO(d);
             const dow = dt.toLocaleDateString("en-GB", { weekday: "short" });
+            const monthTag = dt.toLocaleDateString("en-GB", { month: "short" });
             return (
               <div key={d} className="text-center">
                 <p className="text-[11px] tracking-widest uppercase text-store-fg-muted mb-1">
-                  {dow}
+                  {spansMultipleMonths ? `${dow} · ${monthTag}` : dow}
                 </p>
                 <p className="font-serif text-[18px] text-store-fg">
                   {String(dt.getDate()).padStart(2, "0")}
@@ -291,7 +757,11 @@ export default function WeekSlotPicker({
       </p>
 
       {loading && (
-        <div className="absolute inset-0 bg-store-bg/40 backdrop-blur-[1px] flex items-center justify-center pointer-events-none" />
+        <div className="absolute inset-0 z-10 bg-store-bg/50 backdrop-blur-[1px] flex items-center justify-center cursor-wait">
+          <span className="bg-store-surface border border-store-border-strong px-4 py-2 text-[11px] tracking-[0.16em] uppercase text-store-fg shadow-sm">
+            Loading slots…
+          </span>
+        </div>
       )}
     </div>
   );

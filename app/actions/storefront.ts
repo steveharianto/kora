@@ -171,7 +171,8 @@ export interface WeekSlot {
 export type WeekGrid = Record<string, WeekSlot[]>;
 
 /**
- * Weekly grid of fitting slots.
+ * Grid of fitting slots starting at `weekStart` for `days` calendar days
+ * (default 7 for a single week; supports multi-week prefetch ranges).
  *
  * H-1 rule: a fitting must be booked at least one day in advance. Days
  * whose date is today or earlier are returned as an empty array.
@@ -179,26 +180,29 @@ export type WeekGrid = Record<string, WeekSlot[]>;
 export async function getWeekSlots(
   weekStart: string,
   excludeFittingId?: string,
+  days = 7,
 ): Promise<WeekGrid> {
   const supabase = await createClient();
   const todayStr = todayJakartaISO();
+  const safeDays = Math.max(1, Math.min(140, Math.floor(days || 7)));
+  const rangeEnd = addDays(weekStart, safeDays - 1);
 
-  const { data: settings } = await supabase
-    .from("app_settings")
-    .select("value")
-    .eq("key", "fittings")
-    .single();
+  const [{ data: settings }, { data: booked }] = await Promise.all([
+    supabase
+      .from("app_settings")
+      .select("value")
+      .eq("key", "fittings")
+      .single(),
+    supabase
+      .from("fittings")
+      .select("id, date, slot, status")
+      .gte("date", weekStart)
+      .lte("date", rangeEnd)
+      .not("status", "in", '("Cancelled", "Conflict Evicted", "No Show")'),
+  ]);
 
   const afterHoursFee =
     Number(settings?.value?.session_rules?.after_hours_fee) || 100000;
-
-  const weekEnd = addDays(weekStart, 6);
-  const { data: booked } = await supabase
-    .from("fittings")
-    .select("id, date, slot, status")
-    .gte("date", weekStart)
-    .lte("date", weekEnd)
-    .not("status", "in", '("Cancelled", "Conflict Evicted", "No Show")');
 
   const bookedSet = new Set(
     (booked || [])
@@ -207,7 +211,7 @@ export async function getWeekSlots(
   );
 
   const grid: WeekGrid = {};
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < safeDays; i++) {
     const dateStr = addDays(weekStart, i);
 
     // H-1 guard: today and every earlier day is unbookable.
