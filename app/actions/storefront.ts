@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { createStaticClient } from "@/lib/supabase/static";
 
 /* ── Date helpers (local, no deps) ─────────────────────────────────── */
 
@@ -22,6 +23,58 @@ function todayJakartaISO(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(
     new Date(),
   );
+}
+
+export interface SkuAvailability {
+  globallyBlocked: boolean;
+  blockedIntervals: Array<{ start: string; end: string }>;
+}
+
+/**
+ * Fetches all upcoming blocked rental intervals (including turnaround buffer)
+ * for a SKU in a single round trip so the calendar can switch months locally
+ * without additional server requests.
+ */
+export async function getSkuAvailability(
+  sku: string,
+): Promise<SkuAvailability> {
+  const supabase = createStaticClient();
+  const cleanSku = sku.trim().toUpperCase();
+
+  const { data: item } = await supabase
+    .from("items")
+    .select(
+      "sku, status, is_archived, buffer_override, types(default_buffer_days)",
+    )
+    .eq("sku", cleanSku)
+    .maybeSingle();
+
+  if (!item || item.is_archived || item.status !== "Available") {
+    return { globallyBlocked: true, blockedIntervals: [] };
+  }
+
+  const bufferDays =
+    item.buffer_override ?? (item.types as any)?.default_buffer_days ?? 2;
+  const fetchStart = addDays(todayJakartaISO(), -(bufferDays + 30));
+
+  const { data: conflicts } = await supabase
+    .from("order_products")
+    .select("item_sku, orders!inner(id, pickup_date, return_date, status)")
+    .eq("item_sku", item.sku)
+    .not("orders.status", "in", '("Cancelled", "Draft")')
+    .gte("orders.return_date", fetchStart);
+
+  const blockedIntervals: Array<{ start: string; end: string }> = [];
+  for (const c of conflicts || []) {
+    const o = (c as any).orders;
+    if (!o.pickup_date || !o.return_date) continue;
+    blockedIntervals.push({
+      start: o.pickup_date,
+      end: addDays(o.return_date, bufferDays),
+    });
+  }
+
+  return { globallyBlocked: false, blockedIntervals };
 }
 
 /* ── Availability map for a single SKU, one month ──────────────────── */

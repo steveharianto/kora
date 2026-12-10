@@ -1,9 +1,12 @@
 "use client";
 
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import Image from "next/image";
 import { X, ChevronLeft, ChevronRight, MapPin, Minus, Plus } from "lucide-react";
-import { getSkuAvailabilityMap } from "@/app/actions/storefront";
+import {
+  getSkuAvailability,
+  type SkuAvailability,
+} from "@/app/actions/storefront";
 import { resolveDeliveryLead, type DeliveryLeadTime } from "@/lib/shipping";
 import { formatRupiah } from "@/lib/utils";
 
@@ -153,12 +156,9 @@ export default function AvailabilityModal({
   const todayISO = useMemo(() => toISO(new Date()), []);
   const [year, setYear] = useState(() => new Date().getFullYear());
   const [month, setMonth] = useState(() => new Date().getMonth() + 1);
-  const [availPrev, setAvailPrev] = useState<Record<string, boolean>>({});
-  const [availCurrent, setAvailCurrent] = useState<Record<string, boolean>>({});
-  const [availNext, setAvailNext] = useState<Record<string, boolean>>({});
-  const [loadedKey, setLoadedKey] = useState<string | null>(null);
-  const fetchKey = `${sku}:${year}:${month}`;
-  const loading = isOpen && loadedKey !== fetchKey;
+  const [availData, setAvailData] = useState<SkuAvailability | null>(null);
+  const [loadedSku, setLoadedSku] = useState<string | null>(null);
+  const loading = isOpen && loadedSku !== sku;
   const [eventStart, setEventStart] = useState<string | null>(null);
   const [eventEnd, setEventEnd] = useState<string | null>(null);
   const [desiredExtraDays, setDesiredExtraDays] = useState(0);
@@ -170,10 +170,7 @@ export default function AvailabilityModal({
   const [rangeError, setRangeError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen) {
-      setLoadedKey(null);
-      return;
-    }
+    if (!isOpen) return;
     setEventStart(null);
     setEventEnd(null);
     setDesiredExtraDays(0);
@@ -196,37 +193,52 @@ export default function AvailabilityModal({
     };
   }, [isOpen]);
 
-  /* Availability for prev + current + next month in parallel. The prev
-     month is required now that leading padding days are selectable —
-     without it those days would validate against an empty map and be
-     assumed free. */
+  /* Prefetch all upcoming blocked intervals once per SKU on mount so both
+     initial open and every month change require zero waiting. */
   useEffect(() => {
-    if (!isOpen) return;
     let cancelled = false;
-    const prev = prevMonth(year, month);
-    const next = nextMonth(year, month);
-    const activeKey = `${sku}:${year}:${month}`;
     (async () => {
-      const [a0, a1, a2] = await Promise.all([
-        getSkuAvailabilityMap(sku, prev.y, prev.m),
-        getSkuAvailabilityMap(sku, year, month),
-        getSkuAvailabilityMap(sku, next.y, next.m),
-      ]);
+      const data = await getSkuAvailability(sku);
       if (!cancelled) {
-        setAvailPrev(a0);
-        setAvailCurrent(a1);
-        setAvailNext(a2);
-        setLoadedKey(activeKey);
+        setAvailData(data);
+        setLoadedSku(sku);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [isOpen, sku, year, month]);
+  }, [sku]);
 
-  const availability = useMemo(
-    () => ({ ...availPrev, ...availCurrent, ...availNext }),
-    [availPrev, availCurrent, availNext],
+  /* Silently refresh in the background only when opening a previously loaded SKU. */
+  const prevOpenRef = useRef(false);
+  useEffect(() => {
+    const wasOpen = prevOpenRef.current;
+    prevOpenRef.current = isOpen;
+    if (!isOpen || wasOpen || loadedSku !== sku) return;
+    let cancelled = false;
+    (async () => {
+      const data = await getSkuAvailability(sku);
+      if (!cancelled) {
+        setAvailData(data);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, sku, loadedSku]);
+
+  const isDateBlocked = useCallback(
+    (dateStr: string) => {
+      if (!availData) return false;
+      if (availData.globallyBlocked) return true;
+      for (const interval of availData.blockedIntervals) {
+        if (dateStr >= interval.start && dateStr <= interval.end) {
+          return true;
+        }
+      }
+      return false;
+    },
+    [availData],
   );
 
   const resolvedLead = useMemo(
@@ -261,10 +273,10 @@ export default function AvailabilityModal({
       if (loading) return false;
       if (dateStr < todayISO) return false;
       if (dateStr < earliestEventStart) return false;
-      if (availability[dateStr] === false) return false;
+      if (isDateBlocked(dateStr)) return false;
       return true;
     },
-    [loading, todayISO, earliestEventStart, availability],
+    [loading, todayISO, earliestEventStart, isDateBlocked],
   );
 
   const validateRange = useCallback(
@@ -280,7 +292,7 @@ export default function AvailabilityModal({
       }
       let cursor = deliv;
       while (cmpISO(cursor, ret) <= 0) {
-        if (availability[cursor] === false) {
+        if (isDateBlocked(cursor)) {
           return {
             ok: false,
             reason: `${fmtShort(cursor)} is already booked. Try a different window.`,
@@ -290,8 +302,13 @@ export default function AvailabilityModal({
       }
       return { ok: true };
     },
-    [availability, earliestReceipt],
+    [isDateBlocked, earliestReceipt],
   );
+
+  const showRangeError = useCallback((msg: string) => {
+    setRangeError(msg);
+    setTimeout(() => setRangeError(null), 5000);
+  }, []);
 
   const commitDrag = useCallback(() => {
     if (!dragAnchor || !dragHover) {
@@ -303,7 +320,23 @@ export default function AvailabilityModal({
     const lo = cmpISO(dragAnchor, dragHover) <= 0 ? dragAnchor : dragHover;
     const rawHi = cmpISO(dragAnchor, dragHover) <= 0 ? dragHover : dragAnchor;
 
-    if (lo === rawHi && desiredExtraDays > 0) {
+    if (lo !== rawHi) {
+      // Multi-day drag gesture
+      if (diffDays(lo, rawHi) > MAX_EXTRA_DAYS) {
+        showRangeError(`Maximum extension is ${MAX_EXTRA_DAYS} extra days.`);
+      } else {
+        const v = validateRange(lo, rawHi);
+        if (!v.ok) {
+          showRangeError(v.reason || "That range is unavailable.");
+        } else {
+          setEventStart(lo);
+          setEventEnd(rawHi);
+          setDesiredExtraDays(Math.max(0, diffDays(lo, rawHi)));
+          setRangeError(null);
+        }
+      }
+    } else if (!eventStart && desiredExtraDays > 0) {
+      // Single click when extra days were pre-selected in the stepper before any date was picked
       const extendedHi = addDays(lo, desiredExtraDays);
       const extValid = validateRange(lo, extendedHi);
       if (extValid.ok) {
@@ -316,32 +349,38 @@ export default function AvailabilityModal({
           setEventStart(lo);
           setEventEnd(lo);
           setDesiredExtraDays(0);
-          setRangeError(
+          showRangeError(
             extValid.reason ||
               "Extension unavailable for that date — selected standard 3-day rental instead.",
           );
-          setTimeout(() => setRangeError(null), 5000);
         } else {
-          setRangeError(baseValid.reason || "That range is unavailable.");
-          setTimeout(() => setRangeError(null), 5000);
+          showRangeError(baseValid.reason || "That range is unavailable.");
         }
       }
     } else {
-      const v = validateRange(lo, rawHi);
-      if (!v.ok) {
-        setRangeError(v.reason || "That range is unavailable.");
-        setTimeout(() => setRangeError(null), 5000);
+      // Clean 1-click event day (new selection or moving an existing selection)
+      const baseValid = validateRange(lo, lo);
+      if (!baseValid.ok) {
+        showRangeError(baseValid.reason || "That range is unavailable.");
       } else {
         setEventStart(lo);
-        setEventEnd(rawHi);
-        setDesiredExtraDays(Math.max(0, diffDays(lo, rawHi)));
+        setEventEnd(lo);
+        setDesiredExtraDays(0);
         setRangeError(null);
       }
     }
+
     setIsDragging(false);
     setDragAnchor(null);
     setDragHover(null);
-  }, [dragAnchor, dragHover, desiredExtraDays, validateRange]);
+  }, [
+    dragAnchor,
+    dragHover,
+    eventStart,
+    desiredExtraDays,
+    validateRange,
+    showRangeError,
+  ]);
 
   const handlePointerDown = (dateStr: string) => {
     if (!isSelectable(dateStr)) return;
@@ -416,7 +455,7 @@ export default function AvailabilityModal({
       if (dateStr === ret) return "return";
     }
     if (dateStr < earliestEventStart) return "disabled-earliest";
-    if (availability[dateStr] === false) return "unavailable";
+    if (isDateBlocked(dateStr)) return "unavailable";
     return "available";
   };
 
@@ -472,8 +511,7 @@ export default function AvailabilityModal({
   const handleIncrementExtraDays = () => {
     if (!canExtendMore) {
       if (nextExtensionCheck.reason) {
-        setRangeError(nextExtensionCheck.reason);
-        setTimeout(() => setRangeError(null), 5000);
+        showRangeError(nextExtensionCheck.reason);
       }
       return;
     }
@@ -650,8 +688,8 @@ export default function AvailabilityModal({
                     {monthLabel(
                       nextMonth(year, month).y,
                       nextMonth(year, month).m,
-                    )}
-                    — drag onto them to extend your selection across the month.
+                    )}{" "}
+                    — click or drag onto them to select across the month.
                   </p>
                 )}
                 <div className="flex flex-wrap gap-x-4 gap-y-2 mt-6 text-[11px] text-store-fg-muted">
@@ -673,9 +711,10 @@ export default function AvailabilityModal({
               <div className="p-5 bg-[#F1EFE1] border border-store-border">
                 {!committed ? (
                   <p className="text-[12.5px] text-store-fg-muted leading-relaxed">
-                    Drag across the calendar to select your event day(s) — drag
-                    onto the faded trailing dates to cross into next month. Your
-                    delivery, rest day, and return deadline will appear here.
+                    Click your event day on the calendar (or drag for multiple
+                    days) — your delivery, rest day, and return deadline will
+                    appear here. Need longer? Use Extend Your Rental on the
+                    right.
                   </p>
                 ) : (
                   <div>
