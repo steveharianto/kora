@@ -1,18 +1,23 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { Info } from "lucide-react";
 import AvailabilityModal from "./AvailabilityModal";
 import FittingModal from "./FittingModal";
 import SizeGuideModal from "@/components/storefront/SizeGuideModal";
+import CartAddedToast, {
+  type CartToastItem,
+  type CartToastPayload,
+} from "@/components/storefront/CartAddedToast";
 import { formatRupiah } from "@/lib/utils";
 import {
   readRentalCart,
   writeRentalCart,
   readFittingCart,
   writeFittingCart,
+  rentalLineTotal,
   isAfterHoursSlot,
   type RentalCartItem,
 } from "@/lib/storefront/cart";
@@ -87,13 +92,8 @@ export default function ProductDetail({
   const [availOpen, setAvailOpen] = useState(false);
   const [fitOpen, setFitOpen] = useState(false);
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 2600);
-    return () => clearTimeout(t);
-  }, [toast]);
+  const [toast, setToast] = useState<CartToastPayload | null>(null);
+  const toastSeq = useRef(0);
 
   const sizeBucket = deriveSizeBucket({
     size: item.size,
@@ -141,13 +141,41 @@ export default function ProductDetail({
       };
       next.push(line);
       writeRentalCart(next);
-      setToast(
-        payload.eventDays > 1
-          ? `Added to rental cart · ${payload.eventDays} days`
-          : "Added to rental cart",
-      );
+      const toastItems: CartToastItem[] = next.map((c) => ({
+        sku: c.sku,
+        name: c.name,
+        image: c.image,
+        price: rentalLineTotal(c),
+        subtitle: c.eventDays > 1 ? `${c.eventDays} days` : "1 day",
+      }));
+      for (const accSku of payload.accessories) {
+        const acc = accessories.find((a) => a.sku === accSku);
+        if (!acc) continue;
+        toastItems.push({
+          sku: acc.sku,
+          name: acc.name,
+          image: acc.image,
+          price:
+            acc.rentalPrice +
+            acc.addOnPrice * Math.max(0, payload.eventDays - 1),
+          subtitle:
+            payload.eventDays > 1
+              ? `Accessory · ${payload.eventDays} days`
+              : "Accessory",
+        });
+      }
+      setToast({
+        id: ++toastSeq.current,
+        title: "Added to Rental Cart",
+        items: toastItems,
+      });
     } catch {
-      setToast("Could not save to cart");
+      setToast({
+        id: ++toastSeq.current,
+        title: "Rental Cart",
+        items: [],
+        error: "Could not save to cart",
+      });
     }
   };
 
@@ -189,9 +217,42 @@ export default function ProductDetail({
         });
       }
       writeFittingCart(sessions);
-      setToast("Added to fitting cart");
+      const toastItems: CartToastItem[] = [];
+      let newlyAdded: CartToastItem | null = null;
+      for (const s of sessions) {
+        const subtitle = `${fmtShortDate(s.date)} · ${s.slot}`;
+        for (const entry of s.items) {
+          const card: CartToastItem = {
+            sku: entry.sku,
+            name: entry.name,
+            image: entry.image,
+            price: entry.price,
+            subtitle,
+          };
+          if (
+            s.date === payload.date &&
+            s.slot === payload.slot &&
+            entry.sku === item.sku
+          ) {
+            newlyAdded = card;
+          } else {
+            toastItems.push(card);
+          }
+        }
+      }
+      if (newlyAdded) toastItems.push(newlyAdded);
+      setToast({
+        id: ++toastSeq.current,
+        title: "Added to Fitting Cart",
+        items: toastItems,
+      });
     } catch {
-      setToast("Could not save to fitting cart");
+      setToast({
+        id: ++toastSeq.current,
+        title: "Fitting Cart",
+        items: [],
+        error: "Could not save to fitting cart",
+      });
     }
   };
 
@@ -499,12 +560,22 @@ export default function ProductDetail({
         }}
       />
       {toast && (
-        <div className="fixed bottom-6 right-6 z-[60] bg-store-fg text-white text-[12px] tracking-wider px-5 py-3 shadow-xl">
-          {toast}
-        </div>
+        <CartAddedToast
+          key={toast.id}
+          toast={toast}
+          onClose={() => setToast(null)}
+        />
       )}
     </div>
   );
+}
+
+function fmtShortDate(dateStr: string) {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+  });
 }
 
 function MeasurementBlock({

@@ -234,3 +234,24 @@ body {
     letter-spacing: 0.08em;
     text-transform: uppercase;
 }
+
+@keyframes kora-toast-enter {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.kora-toast-enter {
+    animation: kora-toast-enter 220ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .kora-toast-enter {
+        animation: none;
+    }
+}
