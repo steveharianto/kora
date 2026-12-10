@@ -245,6 +245,10 @@ export default function AvailabilityModal({
     () => resolveDeliveryLead(postalCode, deliveryLeadTimes),
     [postalCode, deliveryLeadTimes],
   );
+  const isPostalUnrecognized =
+    postalCode.length === 5 &&
+    resolvedLead !== null &&
+    !resolvedLead.isRecognizedPostal;
   const earliestReceipt = useMemo(() => {
     const transit = resolvedLead ? resolvedLead.totalTransitDays : 0;
     return addDays(todayISO, BASE_PREP_DAYS + transit);
@@ -850,7 +854,11 @@ export default function AvailabilityModal({
                     setPostalCode(e.target.value.replace(/\D/g, ""))
                   }
                   placeholder="e.g. 12180"
-                  className="w-full border border-store-border-strong px-4 py-3 text-[13.5px] text-store-fg bg-transparent focus:outline-none focus:border-store-accent font-mono"
+                  className={`w-full border px-4 py-3 text-[13.5px] text-store-fg bg-transparent focus:outline-none font-mono ${
+                    isPostalUnrecognized
+                      ? "border-amber-600 focus:border-amber-700"
+                      : "border-store-border-strong focus:border-store-accent"
+                  }`}
                 />
               </div>
               <div className="p-4 bg-[#F1EFE1] border border-store-border space-y-3">
@@ -869,6 +877,13 @@ export default function AvailabilityModal({
                     date on the calendar to see when we ship and when your dress
                     arrives.
                   </p>
+                ) : isPostalUnrecognized ? (
+                  <div className="p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-md text-[12px] leading-relaxed">
+                    Postal code{" "}
+                    <strong className="font-mono">{postalCode}</strong>{" "}
+                    wasn&apos;t recognized. Please double-check your 5-digit
+                    Indonesian postal code.
+                  </div>
                 ) : committed && infoDelivery ? (
                   <div className="space-y-1.5 text-[12.5px] text-store-fg">
                     <div className="flex justify-between gap-3">
@@ -940,10 +955,12 @@ export default function AvailabilityModal({
               </div>
               {committed && !selectionStillValid && (
                 <div className="p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-md text-[11.5px] leading-relaxed">
-                  For postal code <strong>{postalCode}</strong> (
-                  {resolvedLead?.region}), your selected event date is too soon
-                  for preparation and courier transit. Please pick a later event
-                  date.
+                  For postal code <strong>{postalCode}</strong>
+                  {resolvedLead?.isRecognizedPostal
+                    ? ` (${resolvedLead.region})`
+                    : ""}
+                  , your selected event date is too soon for preparation and
+                  courier transit. Please pick a later event date.
                 </div>
               )}
               {accessories.length > 0 && (

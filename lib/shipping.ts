@@ -1,3 +1,5 @@
+import { resolveIndonesianCity } from "./indonesiaPostal";
+
 export interface DeliveryLeadTime {
   prefix: string;
   region: string;
@@ -7,6 +9,7 @@ export interface DeliveryLeadTime {
 
 export interface ResolvedDeliveryLead {
   region: string;
+  isRecognizedPostal: boolean;
   days: number;
   bufferDays: number;
   totalTransitDays: number;
@@ -24,6 +27,7 @@ export function defaultBufferForDays(days: number): number {
 
 function buildResolved(
   region: string,
+  isRecognizedPostal: boolean,
   rawDays: number,
   rawBuffer?: number,
 ): ResolvedDeliveryLead {
@@ -37,6 +41,7 @@ function buildResolved(
       : defaultBufferForDays(days);
   return {
     region,
+    isRecognizedPostal,
     days,
     bufferDays,
     totalTransitDays: days + bufferDays,
@@ -54,21 +59,38 @@ export function resolveDeliveryLead(
   const clean = (postalCode || "").replace(/\D/g, "");
   if (clean.length < 5) return null;
   const p2 = clean.slice(0, 2);
+  const cityLabel = resolveIndonesianCity(clean);
+  const isRecognizedPostal = cityLabel !== null;
 
   for (const lt of leadTimes) {
     if (lt.prefix.includes("-")) {
       const [s, e] = lt.prefix.replace("xxx", "").split("-");
       if (p2 >= s && p2 <= e) {
-        return buildResolved(lt.region, lt.days, lt.buffer_days);
+        return buildResolved(
+          cityLabel || lt.region,
+          isRecognizedPostal,
+          lt.days,
+          lt.buffer_days,
+        );
       }
     } else if (lt.prefix.startsWith(p2)) {
-      return buildResolved(lt.region, lt.days, lt.buffer_days);
+      return buildResolved(
+        cityLabel || lt.region,
+        isRecognizedPostal,
+        lt.days,
+        lt.buffer_days,
+      );
     }
   }
 
   const other = leadTimes.find((l) => l.prefix === "other");
   if (other) {
-    return buildResolved(other.region, other.days, other.buffer_days);
+    return buildResolved(
+      cityLabel || other.region,
+      isRecognizedPostal,
+      other.days,
+      other.buffer_days,
+    );
   }
-  return buildResolved("Indonesia", 2, 1);
+  return buildResolved(cityLabel || "Indonesia", isRecognizedPostal, 2, 1);
 }
