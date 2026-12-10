@@ -682,16 +682,6 @@ export default function AvailabilityModal({
                     );
                   })}
                 </div>
-                {cells[cells.length - 1]?.owner === "next" && (
-                  <p className="text-[10.5px] text-store-fg-muted text-center mt-3">
-                    Faded trailing dates belong to{" "}
-                    {monthLabel(
-                      nextMonth(year, month).y,
-                      nextMonth(year, month).m,
-                    )}{" "}
-                    — click or drag onto them to select across the month.
-                  </p>
-                )}
                 <div className="flex flex-wrap gap-x-4 gap-y-2 mt-6 text-[11px] text-store-fg-muted">
                   <LegendSwatch color="#D6D3C9" label="Unavailable Date" />
                   <LegendSwatch color="#C69B32" label="Event Date" />
