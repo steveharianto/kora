@@ -141,13 +141,15 @@ export default function ProductDetail({
       };
       next.push(line);
       writeRentalCart(next);
-      const toastItems: CartToastItem[] = next.map((c) => ({
-        sku: c.sku,
-        name: c.name,
-        image: c.image,
-        price: rentalLineTotal(c),
-        subtitle: c.eventDays > 1 ? `${c.eventDays} days` : "1 day",
-      }));
+      const toastItems: CartToastItem[] = [
+        {
+          sku: line.sku,
+          name: line.name,
+          image: line.image,
+          price: rentalLineTotal(line),
+          subtitle: line.eventDays > 1 ? `${line.eventDays} days` : "1 day",
+        },
+      ];
       for (const accSku of payload.accessories) {
         const acc = accessories.find((a) => a.sku === accSku);
         if (!acc) continue;
@@ -217,30 +219,15 @@ export default function ProductDetail({
         });
       }
       writeFittingCart(sessions);
-      const toastItems: CartToastItem[] = [];
-      let newlyAdded: CartToastItem | null = null;
-      for (const s of sessions) {
-        const subtitle = `${fmtShortDate(s.date)} · ${s.slot}`;
-        for (const entry of s.items) {
-          const card: CartToastItem = {
-            sku: entry.sku,
-            name: entry.name,
-            image: entry.image,
-            price: entry.price,
-            subtitle,
-          };
-          if (
-            s.date === payload.date &&
-            s.slot === payload.slot &&
-            entry.sku === item.sku
-          ) {
-            newlyAdded = card;
-          } else {
-            toastItems.push(card);
-          }
-        }
-      }
-      if (newlyAdded) toastItems.push(newlyAdded);
+      const toastItems: CartToastItem[] = [
+        {
+          sku: item.sku,
+          name: item.name,
+          image: item.images[0] || null,
+          price: item.rentalPrice,
+          subtitle: `${fmtShortDate(payload.date)} · ${payload.slot}`,
+        },
+      ];
       setToast({
         id: ++toastSeq.current,
         title: "Added to Fitting Cart",
