@@ -89,6 +89,11 @@ export default function AddressModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanPostal = form.postal_code.replace(/\D/g, "");
+    if (cleanPostal.length !== 5) {
+      setError("Please enter a valid 5-digit postal code.");
+      return;
+    }
     setLoading(true);
     setError("");
 
@@ -97,7 +102,7 @@ export default function AddressModal({
       label: form.label,
       street_address: form.street_address,
       city: form.city,
-      postal_code: form.postal_code,
+      postal_code: cleanPostal,
       latitude: form.latitude,
       longitude: form.longitude,
       is_default: form.is_default,
@@ -220,13 +225,20 @@ export default function AddressModal({
             <div className="grid grid-cols-3 gap-4">
               <div>
                 <label className="block text-[11px] tracking-[0.14em] uppercase text-store-fg-muted mb-2">
-                  Postal Code
+                  Postal Code <span className="text-red-500">*</span>
                 </label>
                 <input
+                  required
+                  inputMode="numeric"
+                  maxLength={5}
                   value={form.postal_code}
                   onChange={(e) =>
-                    setForm({ ...form, postal_code: e.target.value })
+                    setForm({
+                      ...form,
+                      postal_code: e.target.value.replace(/\D/g, ""),
+                    })
                   }
+                  placeholder="12180"
                   className="w-full text-[13.5px] text-store-fg bg-transparent border border-store-border-strong px-4 py-3 focus:outline-none focus:border-store-accent font-mono"
                 />
               </div>

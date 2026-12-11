@@ -7,7 +7,12 @@ export const metadata = {
   title: "My Account | KORA",
 };
 
-export default async function AccountPage() {
+export default async function AccountPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ ktp?: string }>;
+}) {
+  const { ktp } = await searchParams;
   const customer = await getCurrentCustomer();
   if (!customer) redirect("/account/login");
 
@@ -33,6 +38,7 @@ export default async function AccountPage() {
       customer={customer}
       addresses={addressesRes.data || []}
       latestKtp={ktpRes.data}
+      ktpRequired={ktp === "required"}
     />
   );
 }

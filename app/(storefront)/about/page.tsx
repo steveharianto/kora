@@ -9,6 +9,16 @@ import {
   EmailIcon,
   InstagramIcon,
 } from "@/components/icons";
+import { getOperatingHours } from "@/lib/settings/businessInfo.server";
+import { formatOperatingHoursLines } from "@/lib/settings/businessInfo";
+import {
+  BRAND_NAME,
+  CONTACT_EMAIL,
+  GOOGLE_MAPS_URL,
+  INSTAGRAM_URL,
+  SHOWROOM_ADDRESS,
+  WHATSAPP_ADMINS,
+} from "@/lib/business/contactInfo";
 
 export const metadata = {
   title: "About KORA",
@@ -24,7 +34,11 @@ const OCCASIONS = [
   { Icon: DateNightIcon, label: "Date Nights" },
 ];
 
-export default function AboutPage() {
+export default async function AboutPage() {
+  const hours = await getOperatingHours();
+  const hoursLines = formatOperatingHoursLines(hours);
+  const instagramHandle = `@${INSTAGRAM_URL.replace(/\/+$/, "").split("/").pop() || "daysinkora"}`;
+
   return (
     <div className="w-full">
       {/* Hero — data-preload gates PageLoader on this image (LCP). */}
@@ -97,24 +111,27 @@ export default function AboutPage() {
 
             <div>
               <p className="font-serif text-[17px] text-store-fg mb-2">
-                KORA (Level 4)
+                {BRAND_NAME} (Level 4)
               </p>
-              <p className="text-[12.5px] text-store-fg-muted leading-relaxed">
-                Jl. Darmawangsa VI No. 42 Pulo,
-                <br />
-                Kebayoran Baru, South Jakarta 12160
-              </p>
+              <a
+                href={GOOGLE_MAPS_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="text-[12.5px] text-store-fg-muted leading-relaxed hover:text-store-fg transition-colors whitespace-pre-line inline-block"
+              >
+                {SHOWROOM_ADDRESS}
+              </a>
             </div>
 
             <div>
               <p className="font-serif text-[17px] text-store-fg mb-2">
                 Working Hours
               </p>
-              <p className="text-[12.5px] text-store-fg-muted leading-relaxed">
-                Monday–Friday: 10 AM – 5 PM
-                <br />
-                Saturday: 10 AM – 1 PM
-              </p>
+              <div className="text-[12.5px] text-store-fg-muted leading-relaxed space-y-0.5">
+                {hoursLines.map((line) => (
+                  <p key={line}>{line}</p>
+                ))}
+              </div>
             </div>
           </div>
         </div>
@@ -135,28 +152,19 @@ export default function AboutPage() {
               <WhatsAppIcon className="w-10 h-10 text-store-accent" />
               <p className="font-serif text-[17px] text-store-fg">WhatsApp</p>
               <div className="text-[12px] text-store-fg-muted leading-relaxed space-y-1">
-                <p>
-                  Admin 1 (Sheha):{" "}
-                  <a
-                    href="https://wa.me/62895623440010"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="hover:text-store-fg underline underline-offset-2"
-                  >
-                    +62 895-6234-40010
-                  </a>
-                </p>
-                <p>
-                  Admin 2 (Dilla):{" "}
-                  <a
-                    href="https://wa.me/6289531860386"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="hover:text-store-fg underline underline-offset-2"
-                  >
-                    +62 895-3186-0386
-                  </a>
-                </p>
+                {WHATSAPP_ADMINS.map((admin) => (
+                  <p key={admin.label}>
+                    {admin.label} ({admin.name}):{" "}
+                    <a
+                      href={admin.waUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="hover:text-store-fg underline underline-offset-2"
+                    >
+                      {admin.display}
+                    </a>
+                  </p>
+                ))}
               </div>
             </div>
 
@@ -164,10 +172,10 @@ export default function AboutPage() {
               <EmailIcon className="w-10 h-10 text-store-accent" />
               <p className="font-serif text-[17px] text-store-fg">Email</p>
               <a
-                href="mailto:daysinkora@gmail.com"
+                href={`mailto:${CONTACT_EMAIL}`}
                 className="text-[12px] text-store-fg-muted underline underline-offset-2 hover:text-store-fg"
               >
-                daysinkora@gmail.com
+                {CONTACT_EMAIL}
               </a>
             </div>
 
@@ -175,12 +183,12 @@ export default function AboutPage() {
               <InstagramIcon className="w-10 h-10 text-store-accent" />
               <p className="font-serif text-[17px] text-store-fg">Instagram</p>
               <a
-                href="https://instagram.com/daysinkora"
+                href={INSTAGRAM_URL}
                 target="_blank"
                 rel="noreferrer"
                 className="text-[12px] text-store-fg-muted underline underline-offset-2 hover:text-store-fg"
               >
-                @daysinkora
+                {instagramHandle}
               </a>
             </div>
           </div>

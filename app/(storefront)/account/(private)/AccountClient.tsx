@@ -1,11 +1,11 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Eye, Upload, ChevronDown } from "lucide-react";
+import { Upload, ChevronDown } from "lucide-react";
 import {
   updateCustomerProfile,
-  saveCustomerAddress,
   deleteCustomerAddress,
   setDefaultCustomerAddress,
 } from "@/app/actions/customerProfile";
@@ -29,6 +29,7 @@ interface Props {
   customer: CustomerSession;
   addresses: Address[];
   latestKtp: { photo_url: string; status: string; created_at: string } | null;
+  ktpRequired?: boolean;
 }
 
 function friendlyStatus(raw: string): string {
@@ -46,16 +47,26 @@ function friendlyStatus(raw: string): string {
   }
 }
 
+function todayWibISO(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(
+    new Date(),
+  );
+}
+
 export default function AccountClient({
   customer,
   addresses,
   latestKtp,
+  ktpRequired = false,
 }: Props) {
   const router = useRouter();
+  const ktpUploaded = Boolean(latestKtp) || customer.status !== "Not Submitted";
+  const maxDob = todayWibISO();
+
   const [profile, setProfile] = useState({
     firstName: customer.firstName || "",
     lastName: customer.lastName || "",
-    dob: "",
+    dob: customer.dob ? customer.dob.slice(0, 10) : "",
     phone: customer.phone || "",
   });
   const [saving, setSaving] = useState(false);
@@ -64,7 +75,7 @@ export default function AccountClient({
   );
 
   const [changePwOpen, setChangePwOpen] = useState(false);
-  const [ktpOpen, setKtpOpen] = useState(false);
+  const [ktpOpen, setKtpOpen] = useState(Boolean(ktpRequired && !ktpUploaded));
   const [addressModalOpen, setAddressModalOpen] = useState(false);
   const [editingAddress, setEditingAddress] = useState<Address | null>(null);
 
@@ -76,6 +87,14 @@ export default function AccountClient({
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    const digits = profile.phone.replace(/\D/g, "");
+    if (digits.length < 9 || digits.length > 15) {
+      setMsg({
+        type: "err",
+        text: "Please enter a valid WhatsApp number (9–15 digits).",
+      });
+      return;
+    }
     setSaving(true);
     setMsg(null);
 
@@ -96,16 +115,22 @@ export default function AccountClient({
 
   const handleDeleteAddress = async (id: number) => {
     if (!confirm("Delete this address?")) return;
-    await deleteCustomerAddress(id);
+    const res = await deleteCustomerAddress(id);
+    if (res?.error) {
+      setMsg({ type: "err", text: res.error });
+      return;
+    }
     router.refresh();
   };
 
   const handleSetDefault = async (id: number) => {
-    await setDefaultCustomerAddress(id);
+    const res = await setDefaultCustomerAddress(id);
+    if (res?.error) {
+      setMsg({ type: "err", text: res.error });
+      return;
+    }
     router.refresh();
   };
-
-  const ktpUploaded = Boolean(latestKtp) || customer.status !== "Not Submitted";
 
   return (
     <div className="space-y-16">
@@ -113,6 +138,33 @@ export default function AccountClient({
         <h2 className="font-serif text-[28px] sm:text-[32px] text-store-fg mb-8 font-normal">
           Account
         </h2>
+
+        {ktpRequired && !ktpUploaded && (
+          <div className="mb-6 p-4 border border-amber-200 bg-amber-50 text-amber-900 rounded-md text-[12.5px] flex flex-wrap items-center justify-between gap-3">
+            <span>
+              Please upload your ID (KTP) before proceeding to checkout.
+            </span>
+            <button
+              type="button"
+              onClick={() => setKtpOpen(true)}
+              className="text-[11px] tracking-[0.16em] uppercase underline underline-offset-4 font-medium hover:text-amber-950 cursor-pointer"
+            >
+              Upload ID Now
+            </button>
+          </div>
+        )}
+
+        {ktpRequired && ktpUploaded && (
+          <div className="mb-6 p-4 border border-green-200 bg-green-50 text-green-900 rounded-md text-[12.5px] flex flex-wrap items-center justify-between gap-3">
+            <span>Your ID is uploaded. You&apos;re ready for checkout!</span>
+            <Link
+              href="/checkout"
+              className="text-[11px] tracking-[0.16em] uppercase underline underline-offset-4 font-medium hover:text-green-950"
+            >
+              Continue to Checkout
+            </Link>
+          </div>
+        )}
 
         {msg && (
           <div
@@ -160,13 +212,13 @@ export default function AccountClient({
               <label className="block text-[12.5px] text-store-fg-muted mb-2">
                 Date of Birth
               </label>
-              <input
+                <input
                 type="date"
                 value={profile.dob}
                 onChange={(e) =>
                   setProfile({ ...profile, dob: e.target.value })
                 }
-                max="9999-12-31"
+                max={maxDob}
                 className="w-full text-[13.5px] text-store-fg bg-transparent border border-store-border-strong px-4 py-3 focus:outline-none focus:border-store-accent"
               />
             </div>
@@ -200,18 +252,12 @@ export default function AccountClient({
               <label className="block text-[12.5px] text-store-fg-muted mb-2">
                 Password
               </label>
-              <div className="relative">
-                <input
-                  disabled
-                  type="password"
-                  value="••••••••"
-                  className="w-full text-[13.5px] text-store-fg-muted bg-store-bg border border-store-border px-4 py-3 pr-11 font-mono"
-                />
-                <Eye
-                  className="w-4 h-4 text-store-fg-muted absolute right-3 top-1/2 -translate-y-1/2"
-                  strokeWidth={1.6}
-                />
-              </div>
+              <input
+                disabled
+                type="password"
+                value="••••••••"
+                className="w-full text-[13.5px] text-store-fg-muted bg-store-bg border border-store-border px-4 py-3 font-mono"
+              />
               <button
                 type="button"
                 onClick={() => setChangePwOpen(true)}
@@ -351,6 +397,27 @@ function AddressRow({
   onSetDefault: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onOutside = (e: MouseEvent | TouchEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onOutside);
+    document.addEventListener("touchstart", onOutside);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onOutside);
+      document.removeEventListener("touchstart", onOutside);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
 
   return (
     <div className="border border-store-border bg-transparent px-6 py-5">
@@ -385,9 +452,10 @@ function AddressRow({
             </button>
           )}
 
-          <div className="relative">
+          <div ref={menuRef} className="relative">
             <button
               type="button"
+              aria-expanded={menuOpen}
               onClick={() => setMenuOpen((v) => !v)}
               className="px-4 py-2 border border-store-border-strong text-[10.5px] tracking-[0.16em] uppercase text-store-fg-muted hover:text-store-fg transition-colors cursor-pointer flex items-center gap-1.5"
             >
@@ -395,10 +463,7 @@ function AddressRow({
               <ChevronDown className="w-3 h-3" strokeWidth={1.6} />
             </button>
             {menuOpen && (
-              <div
-                className="absolute right-0 top-full mt-1 w-32 bg-store-bg border border-store-border-strong shadow-lg z-20"
-                onMouseLeave={() => setMenuOpen(false)}
-              >
+              <div className="absolute right-0 top-full mt-1 w-32 bg-store-bg border border-store-border-strong shadow-lg z-20">
                 <button
                   type="button"
                   onClick={() => {

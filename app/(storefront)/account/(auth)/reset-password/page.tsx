@@ -11,8 +11,9 @@ export default function ResetPasswordPage() {
         <h1 className="font-serif text-[34px] sm:text-[42px] text-store-fg text-center font-normal tracking-[0.01em] mb-3">
           Reset Your Password
         </h1>
-        <p className="text-center text-[12.5px] text-store-fg-muted mb-14">
-          We will send you an email to reset your password.
+        <p className="text-center text-[12.5px] text-store-fg-muted mb-14 leading-relaxed">
+          Enter your registered email below to verify your account and request a
+          password reset with our team on WhatsApp.
         </p>
         <ResetForm />
       </div>

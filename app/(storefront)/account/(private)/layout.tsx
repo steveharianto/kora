@@ -17,7 +17,7 @@ export default async function AccountPrivateLayout({
       <div className="max-w-[1400px] mx-auto px-6 sm:px-12 py-12 sm:py-16">
         <div className="grid grid-cols-1 lg:grid-cols-[220px_1fr] gap-12 lg:gap-16">
           <AccountSidebar customerName={customer.firstName} />
-          <main className="min-w-0">{children}</main>
+          <div className="min-w-0">{children}</div>
         </div>
       </div>
     </div>

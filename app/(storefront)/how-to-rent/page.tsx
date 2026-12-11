@@ -12,6 +12,7 @@ import {
   getCachedDepositTiers,
   getCachedRentalRules,
 } from "@/lib/cache/storefront";
+import { FALLBACK_DEPOSIT_TIERS, formatDepositTierRows } from "@/lib/pricing";
 
 export const metadata = {
   title: "How to Rent | KORA",
@@ -52,12 +53,6 @@ const STEPS = [
   },
 ];
 
-const FALLBACK_DEPOSIT_TIERS = [
-  { price_up_to: 1_000_000, deposit_value: 150_000 },
-  { price_up_to: 1_500_000, deposit_value: 250_000 },
-  { price_up_to: 2_000_000, deposit_value: 350_000 },
-  { price_up_to: 99_999_999, deposit_value: 500_000 },
-];
 const FALLBACK_LATE_FEES = [
   { label: "Under Rp500.000", fee: 100_000 },
   { label: "Rp500.000 – 1.000.000", fee: 140_000 },
@@ -82,22 +77,7 @@ export default async function HowToRentPage() {
         }))
       : FALLBACK_LATE_FEES;
 
-  const depositRows = tiers.map((t, i) => {
-    if (i === 0)
-      return [
-        `Under ${formatRupiah(t.price_up_to)}`,
-        formatRupiah(t.deposit_value),
-      ];
-    if (i === tiers.length - 1) {
-      const prev = tiers[i - 1].price_up_to;
-      return [`Over ${formatRupiah(prev)}`, formatRupiah(t.deposit_value)];
-    }
-    const prev = tiers[i - 1].price_up_to;
-    return [
-      `${formatRupiah(prev)} – ${formatRupiah(t.price_up_to)}`,
-      formatRupiah(t.deposit_value),
-    ];
-  });
+  const depositRows = formatDepositTierRows(tiers, formatRupiah);
 
   return (
     <div className="w-full bg-store-bg">

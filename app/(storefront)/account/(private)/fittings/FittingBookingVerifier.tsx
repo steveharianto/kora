@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { verifyAndConfirmFittingBooking } from "@/app/actions/customerFittingBooking";
+import { writeFittingCart } from "@/lib/storefront/cart";
 
 /**
  * Runs once on mount when the fittings page loads with `?booking=FB-...`.
@@ -38,11 +39,13 @@ export default function FittingBookingVerifier({
         if (cancelled) return;
 
         if (res.success && (res as any).paid === true) {
+          writeFittingCart([]);
           setState("confirmed");
           router.refresh();
           return;
         }
         if (res.success && (res as any).alreadyProcessed === true) {
+          writeFittingCart([]);
           setState("confirmed");
           router.refresh();
           return;

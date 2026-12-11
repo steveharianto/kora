@@ -5,11 +5,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff } from "lucide-react";
 import { registerCustomer } from "@/app/actions/customerAuth";
+import { sanitizeRedirect } from "@/lib/auth/redirect";
 import CountryCodeSelect from "@/components/storefront/CountryCodeSelect";
 import { findCountryByIso2 } from "@/lib/countryCodes";
 
-export default function RegisterForm() {
+export default function RegisterForm({ redirectTo }: { redirectTo?: string }) {
   const router = useRouter();
+  const safeRedirect = sanitizeRedirect(redirectTo);
+  const loginHref =
+    safeRedirect !== "/account"
+      ? `/account/login?redirect=${encodeURIComponent(safeRedirect)}`
+      : "/account/login";
   const [form, setForm] = useState({
     firstName: "",
     lastName: "",
@@ -79,7 +85,7 @@ export default function RegisterForm() {
       return;
     }
 
-    router.push("/account");
+    router.push(safeRedirect);
     router.refresh();
   };
 
@@ -228,7 +234,7 @@ export default function RegisterForm() {
         </button>
 
         <Link
-          href="/account/login"
+          href={loginHref}
           className="text-[11px] tracking-[0.16em] uppercase text-store-fg-muted underline underline-offset-4 hover:text-store-fg"
         >
           Already have an account? Sign In

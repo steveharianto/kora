@@ -5,6 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { formatRupiah } from "@/lib/utils";
+import { WHATSAPP_ADMINS } from "@/lib/business/contactInfo";
 import ReturnProcessModal from "./ReturnProcessModal";
 
 const STATUS_STYLES: Record<
@@ -21,7 +22,7 @@ const STATUS_STYLES: Record<
   Active: {
     bg: "bg-green-100",
     text: "text-green-800",
-    label: "RETURN DEADLINE",
+    label: "ACTIVE",
   },
   Completed: {
     bg: "bg-store-fg/10",
@@ -84,13 +85,28 @@ function OrderCard({
 }) {
   const meta = STATUS_STYLES[order.status] || STATUS_STYLES.Draft;
   const items = order.order_products || [];
-  const subtotal = items.reduce(
-    (sum: number, p: any) => sum + (Number(p.price) || 0) * (p.quantity || 1),
-    0,
-  );
+  const subtotal =
+    order.total_price != null
+      ? Number(order.total_price)
+      : items.reduce(
+          (sum: number, p: any) =>
+            sum + (Number(p.price) || 0) * (p.quantity || 1),
+          0,
+        );
+  const deposit = Number(order.total_deposit) || 0;
+  const shipping = Number(order.shipping_fee) || 0;
+  const creditApplied = Number(order.store_credit_applied) || 0;
+  const totalPaid =
+    order.total != null
+      ? Number(order.total)
+      : Math.max(0, subtotal + deposit + shipping - creditApplied);
 
-  const existingReturn = order.returns?.[0] || order.returns || null;
+  const existingReturn = Array.isArray(order.returns)
+    ? order.returns[0] || null
+    : order.returns || null;
   const customerPhone = order.customers?.phone || "—";
+  const adminWa = WHATSAPP_ADMINS[0];
+  const changeAddrUrl = `${adminWa.waUrl}?text=${encodeURIComponent(`Hi KORA! I'd like to request an address change for order ${order.id}.`)}`;
 
   return (
     <div className="border border-store-border p-5 sm:p-7">
@@ -142,11 +158,41 @@ function OrderCard({
       </div>
 
       <div className="border-t border-store-border mt-5 pt-4">
-        <div className="flex items-baseline gap-3 mb-4">
-          <span className="text-[13px] text-store-fg-muted">Subtotal</span>
-          <span className="text-[15px] text-store-fg font-semibold">
-            {formatRupiah(subtotal)}
-          </span>
+        <div className="space-y-1.5 text-[12.5px] max-w-[340px] mb-5">
+          <div className="flex justify-between gap-4">
+            <span className="text-store-fg-muted">Rental Subtotal</span>
+            <span className="text-store-fg font-medium">
+              {formatRupiah(subtotal)}
+            </span>
+          </div>
+          {deposit > 0 && (
+            <div className="flex justify-between gap-4">
+              <span className="text-store-fg-muted">Refundable Deposit</span>
+              <span className="text-store-fg font-medium">
+                {formatRupiah(deposit)}
+              </span>
+            </div>
+          )}
+          {shipping > 0 && (
+            <div className="flex justify-between gap-4">
+              <span className="text-store-fg-muted">Shipping</span>
+              <span className="text-store-fg font-medium">
+                {formatRupiah(shipping)}
+              </span>
+            </div>
+          )}
+          {creditApplied > 0 && (
+            <div className="flex justify-between gap-4">
+              <span className="text-store-fg-muted">Store Credit</span>
+              <span className="text-store-fg font-medium">
+                − {formatRupiah(creditApplied)}
+              </span>
+            </div>
+          )}
+          <div className="flex justify-between gap-4 pt-1.5 border-t border-store-border font-semibold text-[13.5px]">
+            <span className="text-store-fg">Total Paid</span>
+            <span className="text-store-fg">{formatRupiah(totalPaid)}</span>
+          </div>
         </div>
 
         <div className="space-y-1.5 text-[12px] text-store-fg-muted mb-4">
@@ -165,14 +211,14 @@ function OrderCard({
         </div>
 
         {order.status === "Ordered" && !existingReturn && (
-          <button
-            type="button"
-            disabled
-            title="Address changes are coming soon — contact us on WhatsApp to update"
-            className="mt-2 px-5 py-2.5 border border-store-border-strong text-[10.5px] tracking-[0.18em] uppercase text-store-fg-muted opacity-60 cursor-not-allowed"
+          <a
+            href={changeAddrUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-block mt-2 px-5 py-2.5 border border-store-border-strong text-[10.5px] tracking-[0.18em] uppercase text-store-fg-muted hover:border-store-fg hover:text-store-fg transition-colors"
           >
-            Change Address
-          </button>
+            Request Address Change
+          </a>
         )}
 
         {order.status === "Active" && !existingReturn && (
@@ -196,13 +242,34 @@ function OrderCard({
   );
 }
 
+function parseLocalDate(s: string): Date {
+  const [y, m, d] = s.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
 function fmtRange(start: string | null, end: string | null) {
   if (!start || !end) return "—";
-  const fmt = (s: string) =>
-    new Date(s).toLocaleDateString("en-GB", {
+  const s = parseLocalDate(start);
+  const e = parseLocalDate(end);
+  const endFull = e.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+  if (s.getMonth() === e.getMonth() && s.getFullYear() === e.getFullYear()) {
+    return `${s.getDate()}–${endFull}`;
+  }
+  if (s.getFullYear() === e.getFullYear()) {
+    const startShort = s.toLocaleDateString("en-GB", {
       day: "numeric",
       month: "long",
-      year: "numeric",
     });
-  return `${new Date(start).getDate()}–${fmt(end)}`;
+    return `${startShort} – ${endFull}`;
+  }
+  const startFull = s.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+  return `${startFull} – ${endFull}`;
 }

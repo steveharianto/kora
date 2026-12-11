@@ -1,8 +1,11 @@
 import { formatRupiah } from "@/lib/utils";
 import {
   getCachedDepositTiers,
+  getCachedFittingSettings,
   getCachedRentalRules,
 } from "@/lib/cache/storefront";
+import { FALLBACK_DEPOSIT_TIERS, formatDepositTierRows } from "@/lib/pricing";
+import { CONTACT_EMAIL } from "@/lib/business/contactInfo";
 
 export const metadata = {
   title: "Terms & Conditions | KORA",
@@ -10,12 +13,6 @@ export const metadata = {
     "Rental terms, deposit and refund policy, late-fee schedule, care & damage terms, and privacy notice for renting from KORA.",
 };
 
-const FALLBACK_DEPOSIT_TIERS = [
-  { price_up_to: 1_000_000, deposit_value: 150_000 },
-  { price_up_to: 1_500_000, deposit_value: 250_000 },
-  { price_up_to: 2_000_000, deposit_value: 350_000 },
-  { price_up_to: 99_999_999, deposit_value: 500_000 },
-];
 const FALLBACK_LATE_FEES = [
   { label: "Under Rp500.000", fee: 100_000 },
   { label: "Rp500.000 – 1.000.000", fee: 140_000 },
@@ -24,12 +21,14 @@ const FALLBACK_LATE_FEES = [
 ];
 
 export default async function TermsPage() {
-  const [cachedTiers, cachedRules] = await Promise.all([
+  const [cachedTiers, cachedRules, fittingSettings] = await Promise.all([
     getCachedDepositTiers(),
     getCachedRentalRules(),
+    getCachedFittingSettings(),
   ]);
 
   const tiers = cachedTiers.length > 0 ? cachedTiers : FALLBACK_DEPOSIT_TIERS;
+  const depositRows = formatDepositTierRows(tiers, formatRupiah);
 
   const schedule = cachedRules?.late_fee_schedule;
   const lateFees: { label: string; fee: number }[] =
@@ -73,7 +72,8 @@ export default async function TermsPage() {
               covers the standard rental period. If you need the dress for
               longer, additional rental days may be booked at the applicable
               rate. Fittings booked outside our standard hours include an
-              after-hours surcharge of Rp100.000 per appointment.
+              after-hours surcharge of{" "}
+              {formatRupiah(fittingSettings.afterHoursFee)} per appointment.
             </p>
           </Section>
 
@@ -104,9 +104,9 @@ export default async function TermsPage() {
               headers={["Rental Price", "Additional Rent Fee per Day"]}
               rows={[
                 ["Below Rp500.000", formatRupiah(50_000)],
-                ["Rp500.000 – 1.000.000", formatRupiah(70_000)],
-                ["Rp1.000.001 – 2.000.000", formatRupiah(100_000)],
-                ["Above Rp2.000.000", formatRupiah(200_000)],
+                ["Rp500.000 – Rp999.999", formatRupiah(70_000)],
+                ["Rp1.000.000 – Rp1.999.999", formatRupiah(100_000)],
+                ["Rp2.000.000 and above", formatRupiah(200_000)],
               ]}
             />
             <p>
@@ -129,25 +129,7 @@ export default async function TermsPage() {
             </p>
             <DataTable
               headers={["Rental Price", "Deposit (per item)"]}
-              rows={tiers.map((t, i) => {
-                if (i === 0)
-                  return [
-                    `Under ${formatRupiah(t.price_up_to)}`,
-                    formatRupiah(t.deposit_value),
-                  ];
-                if (i === tiers.length - 1) {
-                  const prev = tiers[i - 1].price_up_to;
-                  return [
-                    `Over ${formatRupiah(prev)}`,
-                    formatRupiah(t.deposit_value),
-                  ];
-                }
-                const prev = tiers[i - 1].price_up_to;
-                return [
-                  `${formatRupiah(prev)} – ${formatRupiah(t.price_up_to)}`,
-                  formatRupiah(t.deposit_value),
-                ];
-              })}
+              rows={depositRows}
             />
             <p>
               We return your deposit within 2×24 hours after your dress is
@@ -281,10 +263,10 @@ export default async function TermsPage() {
             <p>
               Have a question about these terms or your rental? Reach us at{" "}
               <a
-                href="mailto:daysinkora@gmail.com"
+                href={`mailto:${CONTACT_EMAIL}`}
                 className="text-store-accent underline underline-offset-2 hover:text-store-accent-hover"
               >
-                daysinkora@gmail.com
+                {CONTACT_EMAIL}
               </a>
               .
             </p>

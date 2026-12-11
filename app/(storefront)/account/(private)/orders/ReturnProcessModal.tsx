@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { X, ArrowLeft, Calendar } from "lucide-react";
+import { X, ArrowLeft } from "lucide-react";
 import {
   requestReturn,
   submitSelfReturn,
@@ -26,17 +26,21 @@ const COURIERS = [
 ];
 
 function todayISO() {
-  return new Date().toISOString().split("T")[0];
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(
+    new Date(),
+  );
+}
+function addDaysISO(s: string, n: number) {
+  const [y, m, d] = s.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() + n);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
 }
 function tomorrowISO() {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  return d.toISOString().split("T")[0];
+  return addDaysISO(todayISO(), 1);
 }
 function maxDateISO() {
-  const d = new Date();
-  d.setDate(d.getDate() + 14);
-  return d.toISOString().split("T")[0];
+  return addDaysISO(todayISO(), 14);
 }
 
 export default function ReturnProcessModal({
@@ -210,21 +214,15 @@ export default function ReturnProcessModal({
                   <label className="block text-[12.5px] text-store-fg-muted mb-2">
                     Pickup Date
                   </label>
-                  <div className="relative">
-                    <input
-                      type="date"
-                      required
-                      min={tomorrowISO()}
-                      max={maxDateISO()}
-                      value={pickupDate}
-                      onChange={(e) => setPickupDate(e.target.value)}
-                      className="w-full text-[13.5px] text-store-fg bg-transparent border border-store-border-strong px-4 py-3 pr-10 focus:outline-none focus:border-store-accent"
-                    />
-                    <Calendar
-                      className="w-4 h-4 text-store-fg-muted absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                      strokeWidth={1.6}
-                    />
-                  </div>
+                  <input
+                    type="date"
+                    required
+                    min={tomorrowISO()}
+                    max={maxDateISO()}
+                    value={pickupDate}
+                    onChange={(e) => setPickupDate(e.target.value)}
+                    className="w-full text-[13.5px] text-store-fg bg-transparent border border-store-border-strong px-4 py-3 focus:outline-none focus:border-store-accent"
+                  />
                   <p className="text-[11px] text-store-fg-muted mt-1.5">
                     Pickups available from tomorrow up to 14 days ahead. Our
                     team will confirm the pickup window via WhatsApp.

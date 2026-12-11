@@ -50,6 +50,7 @@ interface Props {
     fitStart?: string;
     fitEnd?: string;
     fitSlot?: string;
+    bookingFailed?: string;
   };
 }
 
@@ -113,6 +114,9 @@ export default function ShopClient({ items, facets, initial }: Props) {
     parseInitialRange(initial.fitStart, initial.fitEnd),
   );
   const [fittingSession, setFittingSession] = useState(initial.fitSlot || "");
+  const [dismissedBookingFailedId, setDismissedBookingFailedId] = useState<
+    string | null
+  >(null);
 
   const todayISO = useMemo(() => isoNDaysAgo(0), []);
   const tomorrowISO = useMemo(() => isoNDaysAgo(-1), []);
@@ -422,6 +426,26 @@ export default function ShopClient({ items, facets, initial }: Props) {
             {heading}
           </h1>
           <p className="text-[13px] text-store-fg-muted mt-2">{subtitle}</p>
+          {initial.bookingFailed &&
+            dismissedBookingFailedId !== initial.bookingFailed && (
+              <div className="mt-4 flex items-center justify-between gap-3 border border-amber-200 bg-amber-50 px-4 py-3 text-[12.5px] text-amber-900">
+                <span>
+                  Your fitting payment wasn&apos;t completed. Your items are
+                  still in your Fitting Cart — you can try booking again
+                  anytime.
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDismissedBookingFailedId(initial.bookingFailed || null)
+                  }
+                  aria-label="Dismiss payment notice"
+                  className="text-amber-800 hover:text-amber-950 cursor-pointer flex-shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
           {query && (
             <div className="mt-4 inline-flex items-center gap-2 border border-store-border-strong bg-[#F1EFE1] px-3 py-1.5 text-[11px] tracking-[0.14em] uppercase text-store-fg">
               <span>Search: &ldquo;{query}&rdquo;</span>

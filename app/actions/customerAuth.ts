@@ -15,6 +15,7 @@ export interface CustomerSession {
   lastName: string | null;
   email: string | null;
   phone: string;
+  dob: string | null;
   status: string;
   currentCredit: number;
   dateJoined: string | null;
@@ -200,7 +201,7 @@ export const getCurrentCustomer = cache(
     const { data, error } = await supabase
       .from("customers")
       .select(
-        "id, first_name, last_name, email, phone, status, current_credit, date_joined",
+        "id, first_name, last_name, email, phone, dob, status, current_credit, date_joined",
       )
       .eq("id", parsed.id)
       .maybeSingle();
@@ -213,6 +214,7 @@ export const getCurrentCustomer = cache(
       lastName: data.last_name,
       email: data.email,
       phone: data.phone,
+      dob: data.dob || null,
       status: data.status,
       currentCredit: Number(data.current_credit) || 0,
       dateJoined: data.date_joined,

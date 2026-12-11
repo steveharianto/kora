@@ -16,7 +16,10 @@ export async function updateCustomerProfile(formData: {
   if (!session) return { error: "Unauthorized." };
 
   if (!formData.firstName?.trim()) return { error: "First name is required." };
-  if (!formData.phone?.trim()) return { error: "WhatsApp number is required." };
+  const phoneDigits = (formData.phone || "").replace(/\D/g, "");
+  if (phoneDigits.length < 9 || phoneDigits.length > 15) {
+    return { error: "Please enter a valid WhatsApp number (9–15 digits)." };
+  }
 
   const supabase = await createClient();
   const { error } = await supabase
@@ -25,7 +28,7 @@ export async function updateCustomerProfile(formData: {
       first_name: formData.firstName.trim(),
       last_name: formData.lastName?.trim() || null,
       dob: formData.dob || null,
-      phone: formData.phone.trim(),
+      phone: phoneDigits,
     })
     .eq("id", session.id);
 
@@ -53,6 +56,10 @@ export async function saveCustomerAddress(data: {
   if (!data.street_address?.trim() || !data.city?.trim()) {
     return { error: "Street and city are required." };
   }
+  const cleanPostal = (data.postal_code || "").replace(/\D/g, "");
+  if (cleanPostal.length !== 5) {
+    return { error: "A valid 5-digit postal code is required." };
+  }
 
   const supabase = await createClient();
 
@@ -69,7 +76,7 @@ export async function saveCustomerAddress(data: {
     label: data.label?.trim() || "Home",
     street_address: data.street_address.trim(),
     city: data.city.trim(),
-    postal_code: data.postal_code?.trim() || null,
+    postal_code: cleanPostal,
     latitude: data.latitude ?? null,
     longitude: data.longitude ?? null,
     is_default: data.is_default ?? false,

@@ -12,6 +12,7 @@ interface Props {
   isOpen: boolean;
   onClose: () => void;
   fitting: { id: string; date: string; slot: string } | null;
+  nowMs?: number;
   onCompleted: () => void;
 }
 
@@ -19,8 +20,10 @@ export default function CancelFittingModal({
   isOpen,
   onClose,
   fitting,
+  nowMs,
   onCompleted,
 }: Props) {
+  const [mountNow] = useState(() => Date.now());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
@@ -44,11 +47,14 @@ export default function CancelFittingModal({
     };
   }, [isOpen, onClose]);
 
-  // Fee preview — mirrors server logic
+  // Fee preview — mirrors server logic (WIB timezone)
   const fee = (() => {
     if (!fitting) return 0;
-    const sessionDateTime = new Date(`${fitting.date}T${fitting.slot}`);
-    const hoursUntil = (sessionDateTime.getTime() - Date.now()) / (1000 * 60 * 60);
+    const sessionDateTime = new Date(
+      `${fitting.date}T${fitting.slot.slice(0, 5)}:00+07:00`,
+    );
+    const hoursUntil =
+      (sessionDateTime.getTime() - (nowMs ?? mountNow)) / (1000 * 60 * 60);
     if (hoursUntil < 0) return 0;
     return hoursUntil < FEE_WINDOW_HOURS ? CANCELLATION_FEE : 0;
   })();
@@ -100,8 +106,9 @@ export default function CancelFittingModal({
 
           <div className="px-6 sm:px-12 pb-12 text-center">
             <p className="text-[13px] text-store-fg-muted max-w-[620px] mx-auto leading-relaxed mb-10">
-              Cancellations made within 24 hours of your scheduled fitting session are subject to a
-              cancellation fee.
+              Cancellations made within 24 hours of your scheduled fitting
+              session incur a Rp100.000 cancellation fee (any paid after-hours
+              fee is non-refundable).
             </p>
 
             {error && (
@@ -126,7 +133,7 @@ export default function CancelFittingModal({
               {loading
                 ? "Cancelling…"
                 : fee > 0
-                  ? "Pay & Cancel"
+                  ? "Confirm Cancellation"
                   : "Cancel Session"}
             </button>
           </div>

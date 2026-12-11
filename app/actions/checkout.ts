@@ -16,7 +16,8 @@ import {
 import { emitWa } from "@/lib/notifications";
 import { formatRupiah } from "@/lib/utils";
 import { getPromoDiscountPercent, normalizePromoCode } from "@/lib/promo";
-import { resolveAddOnPrice } from "@/lib/pricing";
+import { resolveAddOnPrice, resolveDepositForPrice } from "@/lib/pricing";
+import { getCachedDepositTiers } from "@/lib/cache/storefront";
 import { revalidatePath } from "next/cache";
 
 const COURIER_QUERY =
@@ -298,10 +299,13 @@ export async function createWebsiteOrder(input: {
   );
   if (cr.error) return { error: cr.error };
 
-  const { data: itemRows } = await supabase
-    .from("items")
-    .select("sku, rental_price, add_on_price")
-    .in("sku", skus);
+  const [{ data: itemRows }, depositTiers] = await Promise.all([
+    supabase
+      .from("items")
+      .select("sku, rental_price, add_on_price")
+      .in("sku", skus),
+    getCachedDepositTiers(),
+  ]);
 
   type PriceInfo = { base: number; addOn: number };
   const priceMap = new Map<string, PriceInfo>();
@@ -324,7 +328,7 @@ export async function createWebsiteOrder(input: {
       const lineUnit = base + addOn * Math.max(0, days - 1);
       const lineTotal = lineUnit * qty;
 
-      const deposit = base > 1000000 ? 250000 : 150000;
+      const deposit = resolveDepositForPrice(base, depositTiers);
 
       totalPrice += lineTotal;
       totalDeposit += deposit * qty;
@@ -359,16 +363,20 @@ export async function createWebsiteOrder(input: {
   );
 
   const shippingFee = Math.max(0, Number(input.shippingFee) || 0);
-  const credit = Math.max(0, Number(input.storeCreditApplied) || 0);
 
   const normalizedPromo = normalizePromoCode(input.promoCode);
   const promoPercent = getPromoDiscountPercent(normalizedPromo);
   const promoDiscount = Math.round((totalPrice * promoPercent) / 100);
 
-  const grandTotal = Math.max(
+  const payableBeforeCredit = Math.max(
     0,
-    totalPrice + totalDeposit + shippingFee - credit - promoDiscount,
+    totalPrice + totalDeposit + shippingFee - promoDiscount,
   );
+  const credit = Math.min(
+    Math.max(0, Number(input.storeCreditApplied) || 0),
+    payableBeforeCredit,
+  );
+  const grandTotal = Math.max(0, payableBeforeCredit - credit);
 
   const recipientName =
     `${customer.firstName} ${customer.lastName || ""}`.trim() || "Customer";
@@ -382,7 +390,9 @@ export async function createWebsiteOrder(input: {
     const { error } = await supabase.from("orders").insert({
       id: candidate,
       customer_id: customer.id,
-      order_date: new Date().toISOString().split("T")[0],
+      order_date: new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Jakarta",
+      }).format(new Date()),
       event_start_date: input.eventStartDate,
       event_days: reconciledEventDays,
       pickup_date: input.pickupDate,

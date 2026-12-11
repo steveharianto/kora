@@ -7,6 +7,8 @@ import { getWeekSlots, type WeekGrid } from "@/app/actions/storefront";
 export interface SlotSelection {
   date: string;
   slot: string;
+  isAfterHours?: boolean;
+  fee?: number;
 }
 
 interface Props {
@@ -219,7 +221,12 @@ export default function WeekSlotPicker({
         (s) => s.slot === initialSlot && s.available,
       );
       if (match) {
-        onChangeRef.current({ date: validInitialDate, slot: match.slot });
+        onChangeRef.current({
+          date: validInitialDate,
+          slot: match.slot,
+          isAfterHours: match.isAfterHours,
+          fee: match.fee,
+        });
       }
     };
 
@@ -694,7 +701,12 @@ export default function WeekSlotPicker({
                   onClick={() =>
                     !disabled &&
                     mobileDay &&
-                    onChange({ date: mobileDay, slot: s.slot })
+                    onChange({
+                      date: mobileDay,
+                      slot: s.slot,
+                      isAfterHours: s.isAfterHours,
+                      fee: s.fee,
+                    })
                   }
                   className={`w-full rounded-lg border py-3 text-[13px] tracking-wide transition-colors ${
                     disabled
@@ -766,7 +778,9 @@ export default function WeekSlotPicker({
               weekDays={weekDays}
               grid={grid}
               selected={value}
-              onSelect={(date) => onChange({ date, slot: slotStart })}
+              onSelect={(date, isAfterHours, fee) =>
+                onChange({ date, slot: slotStart, isAfterHours, fee })
+              }
             />
           ))}
         </div>
@@ -816,7 +830,7 @@ function SlotRow({
   weekDays: string[];
   grid: WeekGrid;
   selected: SlotSelection | null;
-  onSelect: (date: string) => void;
+  onSelect: (date: string, isAfterHours: boolean, fee: number) => void;
 }) {
   return (
     <>
@@ -834,7 +848,9 @@ function SlotRow({
             key={d}
             type="button"
             disabled={disabled}
-            onClick={() => !disabled && onSelect(d)}
+            onClick={() =>
+              !disabled && onSelect(d, match.isAfterHours, match.fee)
+            }
             className={`rounded-full border text-[11.5px] py-2 whitespace-nowrap transition-colors ${
               disabled
                 ? "bg-[#D6D3C9] text-transparent border-transparent cursor-not-allowed"

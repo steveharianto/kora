@@ -4,7 +4,13 @@ export const metadata = {
   title: "Create Account | KORA",
 };
 
-export default function RegisterPage() {
+export default async function RegisterPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ redirect?: string }>;
+}) {
+  const { redirect } = await searchParams;
+
   return (
     <div className="w-full bg-store-bg">
       <div className="max-w-[520px] mx-auto px-6 py-20 sm:py-24">
@@ -14,7 +20,7 @@ export default function RegisterPage() {
         <p className="text-center text-[12.5px] text-store-fg-muted mb-12">
           Save your details for faster checkout and easier rental tracking.
         </p>
-        <RegisterForm />
+        <RegisterForm redirectTo={redirect} />
       </div>
     </div>
   );

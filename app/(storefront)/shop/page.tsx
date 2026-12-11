@@ -71,6 +71,7 @@ export default async function ShopPage({
     fitStart?: string;
     fitEnd?: string;
     fitSlot?: string;
+    booking_failed?: string;
   }>;
 }) {
   const params = await searchParams;
@@ -217,6 +218,7 @@ export default async function ShopPage({
         fitStart: params.fitStart || "",
         fitEnd: params.fitEnd || "",
         fitSlot: params.fitSlot || "",
+        bookingFailed: params.booking_failed || "",
       }}
     />
   );

@@ -5,9 +5,15 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff } from "lucide-react";
 import { loginCustomer } from "@/app/actions/customerAuth";
+import { sanitizeRedirect } from "@/lib/auth/redirect";
 
 export default function LoginForm({ redirectTo }: { redirectTo?: string }) {
   const router = useRouter();
+  const safeRedirect = sanitizeRedirect(redirectTo);
+  const registerHref =
+    safeRedirect !== "/account"
+      ? `/account/register?redirect=${encodeURIComponent(safeRedirect)}`
+      : "/account/register";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -27,7 +33,7 @@ export default function LoginForm({ redirectTo }: { redirectTo?: string }) {
       return;
     }
 
-    router.push(redirectTo || "/account");
+    router.push(safeRedirect);
     router.refresh();
   };
 
@@ -95,7 +101,7 @@ export default function LoginForm({ redirectTo }: { redirectTo?: string }) {
         </button>
 
         <Link
-          href="/account/register"
+          href={registerHref}
           className="text-[11px] tracking-[0.16em] uppercase text-store-fg-muted underline underline-offset-4 hover:text-store-fg"
         >
           Create Account

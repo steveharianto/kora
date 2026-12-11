@@ -42,7 +42,9 @@ export async function cancelFitting(fittingId: string) {
     return { error: "This session can no longer be cancelled." };
   }
 
-  const sessionDateTime = new Date(`${fitting.date}T${fitting.slot}`);
+  const sessionDateTime = new Date(
+    `${fitting.date}T${String(fitting.slot).slice(0, 5)}:00+07:00`,
+  );
   const hoursUntil =
     (sessionDateTime.getTime() - Date.now()) / (1000 * 60 * 60);
 

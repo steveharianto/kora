@@ -2,12 +2,17 @@
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import { X, AlertTriangle } from "lucide-react";
 import {
   readFittingCart,
   writeFittingCart,
+  isAfterHoursSlot,
   type FittingSession,
 } from "@/lib/storefront/cart";
+import WeekSlotPicker, {
+  type SlotSelection,
+} from "@/components/storefront/WeekSlotPicker";
 import { createFittingBooking } from "@/app/actions/customerFittingBooking";
 import { formatRupiah } from "@/lib/utils";
 
@@ -17,15 +22,22 @@ interface Props {
 }
 
 export default function FittingCartDrawer({ isOpen, onClose }: Props) {
+  const router = useRouter();
   const [sessions, setSessions] = useState<FittingSession[]>([]);
   const [showSuccess, setShowSuccess] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [editingIdx, setEditingIdx] = useState<number | null>(null);
+  const [editSelection, setEditSelection] = useState<SlotSelection | null>(null);
+  const [editError, setEditError] = useState("");
 
   useEffect(() => {
     if (!isOpen) {
       setShowSuccess(false);
       setError("");
+      setEditingIdx(null);
+      setEditSelection(null);
+      setEditError("");
       return;
     }
     setSessions(readFittingCart());
@@ -41,13 +53,22 @@ export default function FittingCartDrawer({ isOpen, onClose }: Props) {
   useEffect(() => {
     if (!isOpen) return;
     document.body.style.overflow = "hidden";
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (editingIdx !== null) {
+        setEditingIdx(null);
+        setEditSelection(null);
+        setEditError("");
+      } else {
+        onClose();
+      }
+    };
     window.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = "";
       window.removeEventListener("keydown", onKey);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, editingIdx, onClose]);
 
   const totalItems = sessions.reduce((n, s) => n + s.items.length, 0);
   const totalFee = sessions.reduce((n, s) => n + s.fee, 0);
@@ -63,8 +84,81 @@ export default function FittingCartDrawer({ isOpen, onClose }: Props) {
     writeFittingCart(next);
   };
 
-  const removeSession = (sIdx: number) => {
-    writeFittingCart(sessions.filter((_, i) => i !== sIdx));
+  const openEditSession = (sIdx: number) => {
+    const s = sessions[sIdx];
+    if (!s) return;
+    setEditingIdx(sIdx);
+    setEditSelection({
+      date: s.date,
+      slot: s.slot,
+      isAfterHours: s.isAfterHours,
+      fee: s.fee,
+    });
+    setEditError("");
+  };
+
+  const handleSaveEditedSlot = () => {
+    if (editingIdx === null || !editSelection) return;
+    const source = sessions[editingIdx];
+    if (!source) return;
+
+    const afterHours =
+      editSelection.isAfterHours ??
+      isAfterHoursSlot(editSelection.date, editSelection.slot);
+    const fee = editSelection.fee ?? (afterHours ? 100000 : 0);
+
+    const targetIdx = sessions.findIndex(
+      (s, idx) =>
+        idx !== editingIdx &&
+        s.date === editSelection.date &&
+        s.slot === editSelection.slot,
+    );
+
+    if (targetIdx !== -1) {
+      const target = sessions[targetIdx];
+      const mergedItems = [...target.items];
+      for (const item of source.items) {
+        if (!mergedItems.some((m) => m.sku === item.sku)) {
+          mergedItems.push(item);
+        }
+      }
+      if (mergedItems.length > 3) {
+        setEditError(
+          `Combining these sessions would exceed 3 pieces (${mergedItems.length} items) in that slot. Pick another slot or remove an item first.`,
+        );
+        return;
+      }
+      const next = sessions
+        .map((s, idx) =>
+          idx === targetIdx
+            ? {
+                ...s,
+                isAfterHours: afterHours,
+                fee,
+                items: mergedItems,
+              }
+            : s,
+        )
+        .filter((_, idx) => idx !== editingIdx);
+      writeFittingCart(next);
+    } else {
+      const next = sessions.map((s, idx) =>
+        idx === editingIdx
+          ? {
+              ...s,
+              date: editSelection.date,
+              slot: editSelection.slot,
+              isAfterHours: afterHours,
+              fee,
+            }
+          : s,
+      );
+      writeFittingCart(next);
+    }
+
+    setEditingIdx(null);
+    setEditSelection(null);
+    setEditError("");
   };
 
   const handleBook = async () => {
@@ -85,17 +179,22 @@ export default function FittingCartDrawer({ isOpen, onClose }: Props) {
     setSubmitting(false);
 
     if (res.error) {
+      if (res.error === "Unauthorized.") {
+        const redirect = `${window.location.pathname}${window.location.search}`;
+        onClose();
+        router.push(`/account/login?redirect=${encodeURIComponent(redirect)}`);
+        return;
+      }
       setError(res.error);
       return;
     }
-
-    writeFittingCart([]);
 
     if (res.invoiceUrl) {
       window.location.href = res.invoiceUrl;
       return;
     }
 
+    writeFittingCart([]);
     setShowSuccess(true);
   };
 
@@ -174,7 +273,7 @@ export default function FittingCartDrawer({ isOpen, onClose }: Props) {
                         key={`${s.date}-${s.slot}-${sIdx}`}
                         session={s}
                         onRemoveItem={(iIdx) => removeItem(sIdx, iIdx)}
-                        onRemoveSession={() => removeSession(sIdx)}
+                        onEditSession={() => openEditSession(sIdx)}
                       />
                     ))}
                   </div>
@@ -221,6 +320,88 @@ export default function FittingCartDrawer({ isOpen, onClose }: Props) {
           </>
         )}
       </aside>
+      {editingIdx !== null && sessions[editingIdx] && (
+        <>
+          <div
+            className="fixed inset-0 bg-black/40 z-[80]"
+            onClick={() => {
+              setEditingIdx(null);
+              setEditSelection(null);
+              setEditError("");
+            }}
+            aria-hidden
+          />
+          <div className="fixed inset-0 z-[90] flex items-start justify-center p-4 sm:p-8 overflow-y-auto">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Change fitting date and time"
+              className="bg-store-bg w-full max-w-[1100px] my-8 relative"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingIdx(null);
+                  setEditSelection(null);
+                  setEditError("");
+                }}
+                aria-label="Close"
+                className="absolute right-6 top-6 text-store-fg-muted hover:text-store-fg cursor-pointer"
+              >
+                <X className="w-5 h-5" strokeWidth={1.5} />
+              </button>
+
+              <h3 className="font-serif text-[26px] sm:text-[34px] text-store-accent text-center pt-10 pb-6 font-normal">
+                Change Date &amp; Time
+              </h3>
+
+              <div className="px-6 sm:px-10 pb-6">
+                {editError && (
+                  <div className="max-w-[560px] mx-auto mb-5 p-3 bg-red-50 border border-red-200 text-red-700 rounded-md text-[12px] text-center">
+                    {editError}
+                  </div>
+                )}
+
+                <WeekSlotPicker
+                  value={editSelection}
+                  onChange={(v) => {
+                    setEditSelection(v);
+                    setEditError("");
+                  }}
+                  initialDate={sessions[editingIdx].date}
+                  initialSlot={sessions[editingIdx].slot}
+                />
+              </div>
+
+              <div className="flex flex-wrap justify-center gap-3 pb-10 px-6">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingIdx(null);
+                    setEditSelection(null);
+                    setEditError("");
+                  }}
+                  className="px-8 py-3 border border-store-fg text-store-fg text-[11px] tracking-[0.2em] uppercase font-medium hover:bg-store-hover/50 transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={!editSelection}
+                  onClick={handleSaveEditedSlot}
+                  className={`px-8 py-3 text-[11px] tracking-[0.2em] uppercase font-medium transition-colors ${
+                    editSelection
+                      ? "bg-store-accent text-white hover:bg-store-accent-hover cursor-pointer"
+                      : "bg-[#C5C5C5] text-white cursor-not-allowed"
+                  }`}
+                >
+                  Update Date &amp; Time
+                </button>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
     </>
   );
 }
@@ -228,11 +409,11 @@ export default function FittingCartDrawer({ isOpen, onClose }: Props) {
 function SessionCard({
   session,
   onRemoveItem,
-  onRemoveSession,
+  onEditSession,
 }: {
   session: FittingSession;
   onRemoveItem: (i: number) => void;
-  onRemoveSession: () => void;
+  onEditSession: () => void;
 }) {
   return (
     <div className="border border-store-border bg-[#F1EFE1] p-5 sm:p-6">
@@ -285,7 +466,7 @@ function SessionCard({
       <div className="border-t border-[#E5E2D4] mt-5 pt-4 flex items-center justify-between gap-3">
         <button
           type="button"
-          onClick={onRemoveSession}
+          onClick={onEditSession}
           className="text-[10.5px] sm:text-[11px] tracking-[0.16em] uppercase text-store-fg-muted underline underline-offset-4 hover:text-store-fg transition-colors cursor-pointer text-left"
         >
           Change Date &amp; Time
@@ -314,5 +495,5 @@ function fmtLongWeekday(s: string) {
 function fmtSlot(slot: string) {
   const h = slot.split(":")[0];
   const nh = String(parseInt(h, 10) + 1).padStart(2, "0");
-  return `${h}.00 – ${nh}.00`;
+  return `${h}:00 – ${nh}:00`;
 }

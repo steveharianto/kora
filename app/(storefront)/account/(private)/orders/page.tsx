@@ -15,8 +15,8 @@ export default async function OrdersPage() {
   const { data: orders } = await supabase
     .from("orders")
     .select(`
-      id, order_date, status, total, pickup_date, return_date,
-      street_address, city, postal_code, packing_slip_id,
+      id, order_date, status, total, total_price, total_deposit, shipping_fee, store_credit_applied,
+      pickup_date, return_date, street_address, city, postal_code, packing_slip_id,
       customers ( phone ),
       returns ( id, status ),
       order_products (

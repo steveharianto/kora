@@ -3,10 +3,9 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Loader2, MapPin, Truck, Lock, Check } from "lucide-react";
+import { Loader2, MapPin, Truck, Lock, Check, X } from "lucide-react";
 import {
   readRentalCart,
-  writeRentalCart,
   rentalLineTotal,
   rentalCartSubtotal,
   type RentalCartItem,
@@ -18,6 +17,7 @@ import {
 } from "@/app/actions/checkout";
 import type { CustomerSession } from "@/app/actions/customerAuth";
 import { resolveDeliveryLead, type DeliveryLeadTime } from "@/lib/shipping";
+import { resolveDepositForPrice, type DepositTierLike } from "@/lib/pricing";
 import { getPromoDiscountPercent, normalizePromoCode } from "@/lib/promo";
 import { formatRupiah } from "@/lib/utils";
 
@@ -36,6 +36,8 @@ interface Props {
   customer: CustomerSession;
   addresses: Address[];
   deliveryLeadTimes: DeliveryLeadTime[];
+  depositTiers: DepositTierLike[];
+  failedOrderId?: string;
 }
 
 type CourierTier = "same-day" | "next-day" | "regular";
@@ -56,13 +58,15 @@ const TIER_LABEL: Record<CourierTier, string> = {
 };
 
 function todayISO() {
-  return new Date().toISOString().split("T")[0];
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(
+    new Date(),
+  );
 }
 function addDays(s: string, n: number) {
   const [y, m, d] = s.split("-").map(Number);
   const dt = new Date(y, m - 1, d);
   dt.setDate(dt.getDate() + n);
-  return dt.toISOString().split("T")[0];
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
 }
 function diffDays(a: string, b: string): number {
   const [ay, am, ad] = a.split("-").map(Number);
@@ -76,10 +80,15 @@ export default function CheckoutClient({
   customer,
   addresses,
   deliveryLeadTimes,
+  depositTiers,
+  failedOrderId = "",
 }: Props) {
   const router = useRouter();
 
   const [cart, setCart] = useState<RentalCartItem[]>([]);
+  const [dismissedFailedId, setDismissedFailedId] = useState<string | null>(
+    null,
+  );
   const [addressId, setAddressId] = useState<number | "">(
     addresses[0]?.id ?? "",
   );
@@ -156,11 +165,35 @@ export default function CheckoutClient({
     return addDays(todayISO(), 3 + transit + 1);
   }, [resolvedLead]);
 
-  const subtotal = useMemo(() => rentalCartSubtotal(cart), [cart]);
+  const isEventDateTooSoon = Boolean(
+    eventStartDate && minEventStart && eventStartDate < minEventStart,
+  );
+
+  const effectiveCart = useMemo(
+    () =>
+      cart.map((c) => ({
+        ...c,
+        eventDays,
+        eventStart: eventStartDate || c.eventStart,
+        eventEnd: eventStartDate
+          ? addDays(eventStartDate, eventDays - 1)
+          : c.eventEnd,
+      })),
+    [cart, eventDays, eventStartDate],
+  );
+
+  const subtotal = useMemo(
+    () => rentalCartSubtotal(effectiveCart),
+    [effectiveCart],
+  );
 
   const totalDeposit = useMemo(
-    () => cart.reduce((s, i) => s + (i.price > 1000000 ? 250000 : 150000), 0),
-    [cart],
+    () =>
+      effectiveCart.reduce(
+        (s, i) => s + resolveDepositForPrice(i.price, depositTiers),
+        0,
+      ),
+    [effectiveCart, depositTiers],
   );
 
   const shippingFee = selectedRate?.price || 0;
@@ -169,10 +202,14 @@ export default function CheckoutClient({
   const promoPercent = appliedPromo ? getPromoDiscountPercent(appliedPromo) : 0;
   const promoDiscount = Math.round((subtotal * promoPercent) / 100);
 
-  const grandTotal = Math.max(
+  const payableBeforeCredit = Math.max(
     0,
-    subtotal + totalDeposit + shippingFee - storeCreditUsed - promoDiscount,
+    subtotal + totalDeposit + shippingFee - promoDiscount,
   );
+  const maxApplicableCredit = Math.min(maxCredit, payableBeforeCredit);
+  const effectiveCreditUsed = Math.min(storeCreditUsed, maxApplicableCredit);
+
+  const grandTotal = Math.max(0, payableBeforeCredit - effectiveCreditUsed);
 
   const fetchRates = useCallback(async () => {
     if (!selectedAddress?.postal_code || cart.length === 0) {
@@ -239,28 +276,23 @@ export default function CheckoutClient({
       setCheckoutError("Please select your event date.");
       return;
     }
+    if (minEventStart && eventStartDate < minEventStart) {
+      setCheckoutError(
+        `Earliest available event date for this address is ${fmtShortDate(minEventStart)}. Please choose a later event date.`,
+      );
+      return;
+    }
 
     setSubmitting(true);
     setCheckoutError("");
 
     const orderRes = await createWebsiteOrder({
-      /*
-       * Multi-day pricing:
-       *   `price`      → base per-day rate (Day 1 charge)
-       *   `addOnPrice` → extra-day rate, applied to every day beyond Day 1
-       *   `eventDays`  → total number of event days
-       *
-       * The server does NOT trust any of these — it recalculates the line
-       * total from the DB using the same formula. They're included here so
-       * the payload is self-documenting during debugging and so we can
-       * eventually log tampering attempts against the recomputed values.
-       */
-      items: cart.map((c) => ({
+      items: effectiveCart.map((c) => ({
         sku: c.sku,
         quantity: 1,
         price: c.price,
         addOnPrice: c.addOnPrice,
-        deposit: c.price > 1000000 ? 250000 : 150000,
+        deposit: resolveDepositForPrice(c.price, depositTiers),
         eventDays: c.eventDays,
       })),
       eventStartDate,
@@ -274,7 +306,7 @@ export default function CheckoutClient({
       longitude: selectedAddress.longitude,
       courierLabel: selectedRate.label,
       shippingFee: selectedRate.price,
-      storeCreditApplied: storeCreditUsed,
+      storeCreditApplied: effectiveCreditUsed,
       promoCode: appliedPromo || null,
     });
 
@@ -291,7 +323,6 @@ export default function CheckoutClient({
       return;
     }
 
-    writeRentalCart([]);
     window.location.href = invoiceRes.invoiceUrl;
   };
 
@@ -322,6 +353,25 @@ export default function CheckoutClient({
         <h1 className="font-serif text-[32px] sm:text-[42px] text-store-fg text-center font-normal tracking-[0.01em] mb-12">
           Checkout
         </h1>
+
+        {failedOrderId && dismissedFailedId !== failedOrderId && (
+          <div className="mb-8 flex items-center justify-between gap-3 border border-amber-200 bg-amber-50 px-5 py-3.5 text-[12.5px] text-amber-900">
+            <span>
+              Payment for order{" "}
+              <strong className="font-mono">{failedOrderId}</strong> wasn&apos;t
+              completed. Your cart is still saved — please review and try
+              again.
+            </span>
+            <button
+              type="button"
+              onClick={() => setDismissedFailedId(failedOrderId)}
+              aria-label="Dismiss payment notice"
+              className="text-amber-800 hover:text-amber-950 cursor-pointer flex-shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr] gap-12">
           {/* LEFT — form */}
@@ -425,15 +475,28 @@ export default function CheckoutClient({
                   <input
                     type="number"
                     min={1}
-                    max={7}
+                    max={15}
                     value={eventDays}
                     onChange={(e) =>
-                      setEventDays(Math.max(1, parseInt(e.target.value) || 1))
+                      setEventDays(
+                        Math.min(
+                          15,
+                          Math.max(1, parseInt(e.target.value, 10) || 1),
+                        ),
+                      )
                     }
                     className="w-full text-[13.5px] text-store-fg bg-transparent border border-store-border-strong px-4 py-3 focus:outline-none focus:border-store-accent"
                   />
                 </div>
               </div>
+
+              {isEventDateTooSoon && (
+                <div className="mt-3 p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-md text-[12px]">
+                  Earliest available event date for this address is{" "}
+                  <strong>{fmtShortDate(minEventStart)}</strong> (3-day prep +
+                  courier transit). Please choose a later date.
+                </div>
+              )}
 
               <div className="mt-5 p-4 bg-[#F1EFE1] border border-store-border">
                 <div className="grid grid-cols-3 gap-3 text-[12px]">
@@ -616,20 +679,25 @@ export default function CheckoutClient({
                 <h2 className="font-serif text-[20px] text-store-fg font-normal mb-4">
                   Store Credit
                 </h2>
-                <div className="flex items-center gap-3 max-w-[320px]">
+                <div className="flex flex-wrap items-center gap-3">
                   <span className="text-[12.5px] text-store-fg-muted">
                     Available: {formatRupiah(maxCredit)}
+                    {maxApplicableCredit < maxCredit &&
+                      ` · Max for this order: ${formatRupiah(maxApplicableCredit)}`}
                   </span>
                 </div>
                 <input
                   type="number"
                   min={0}
-                  max={maxCredit}
-                  value={storeCreditUsed}
+                  max={maxApplicableCredit}
+                  value={effectiveCreditUsed}
                   onChange={(e) => {
                     const v = Math.max(
                       0,
-                      Math.min(maxCredit, parseInt(e.target.value) || 0),
+                      Math.min(
+                        maxApplicableCredit,
+                        parseInt(e.target.value, 10) || 0,
+                      ),
                     );
                     setStoreCreditUsed(v);
                   }}
@@ -647,7 +715,7 @@ export default function CheckoutClient({
               </h2>
 
               <div className="space-y-4 pb-5 border-b border-store-border">
-                {cart.map((c, i) => {
+                {effectiveCart.map((c, i) => {
                   const lineTotal = rentalLineTotal(c);
                   const days = c.eventDays || 1;
                   return (
@@ -727,10 +795,10 @@ export default function CheckoutClient({
                   label="Shipping"
                   value={selectedRate ? formatRupiah(selectedRate.price) : "—"}
                 />
-                {storeCreditUsed > 0 && (
+                {effectiveCreditUsed > 0 && (
                   <Row
                     label="Store Credit"
-                    value={`− ${formatRupiah(storeCreditUsed)}`}
+                    value={`− ${formatRupiah(effectiveCreditUsed)}`}
                   />
                 )}
               </div>
@@ -755,9 +823,10 @@ export default function CheckoutClient({
                 onClick={handlePay}
                 disabled={
                   submitting ||
-                  cart.length === 0 ||
+                  effectiveCart.length === 0 ||
                   !selectedAddress ||
-                  !selectedRate
+                  !selectedRate ||
+                  isEventDateTooSoon
                 }
                 className="w-full py-4 bg-store-accent text-white text-[11px] tracking-[0.22em] uppercase font-medium hover:bg-store-accent-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >

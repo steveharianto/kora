@@ -29,6 +29,57 @@ export function defaultAddOnForBase(
  * - Otherwise (`null`, `undefined`, `""`, NaN, or negative), falls back to
  *   the tiered default for `basePrice` (or `0` when `basePrice <= 0`).
  */
+export interface DepositTierLike {
+  price_up_to: number;
+  deposit_value: number;
+}
+
+export const FALLBACK_DEPOSIT_TIERS: DepositTierLike[] = [
+  { price_up_to: 1_000_000, deposit_value: 150_000 },
+  { price_up_to: 1_500_000, deposit_value: 250_000 },
+  { price_up_to: 2_000_000, deposit_value: 350_000 },
+  { price_up_to: 99_999_999, deposit_value: 500_000 },
+];
+
+export function resolveDepositForPrice(
+  basePrice: number | string | null | undefined,
+  tiers?: DepositTierLike[] | null,
+): number {
+  const price = Math.max(0, Number(basePrice) || 0);
+  const active =
+    tiers && tiers.length > 0
+      ? [...tiers].sort((a, b) => a.price_up_to - b.price_up_to)
+      : FALLBACK_DEPOSIT_TIERS;
+  const match = active.find((t) => price <= t.price_up_to) || active[active.length - 1];
+  return Number(match.deposit_value) || 0;
+}
+
+export function formatDepositTierRows(
+  tiers: DepositTierLike[],
+  formatRupiahFn: (n: number) => string,
+): [string, string][] {
+  const sorted = [...tiers].sort((a, b) => a.price_up_to - b.price_up_to);
+  return sorted.map((t, i) => {
+    if (i === 0) {
+      return [
+        `Up to ${formatRupiahFn(t.price_up_to)}`,
+        formatRupiahFn(t.deposit_value),
+      ];
+    }
+    const prev = sorted[i - 1].price_up_to;
+    if (i === sorted.length - 1) {
+      return [
+        `Over ${formatRupiahFn(prev)}`,
+        formatRupiahFn(t.deposit_value),
+      ];
+    }
+    return [
+      `${formatRupiahFn(prev + 1)} – ${formatRupiahFn(t.price_up_to)}`,
+      formatRupiahFn(t.deposit_value),
+    ];
+  });
+}
+
 export function resolveAddOnPrice(
   addOnPrice: number | string | null | undefined,
   basePrice: number | string | null | undefined,
