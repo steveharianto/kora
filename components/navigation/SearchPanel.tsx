@@ -99,6 +99,8 @@ export default function SearchPanel({ isOpen, onClose }: Props) {
   useEffect(() => {
     if (!isOpen) return;
     const onDown = (e: MouseEvent) => {
+      const el = e.target instanceof Element ? e.target : null;
+      if (el?.closest("[data-search-toggle]")) return;
       if (
         containerRef.current &&
         !containerRef.current.contains(e.target as Node)

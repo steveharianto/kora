@@ -10,6 +10,8 @@ interface Props {
   isOpen: boolean;
   onClose: () => void;
   onProceed: () => void;
+  mode?: "checkout" | "account";
+  hasExistingId?: boolean;
 }
 
 type ViewState = "idle" | "uploading" | "uploaded";
@@ -18,7 +20,10 @@ export default function IdVerificationModal({
   isOpen,
   onClose,
   onProceed,
+  mode = "checkout",
+  hasExistingId = false,
 }: Props) {
+  const isAccount = mode === "account";
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [state, setState] = useState<ViewState>("idle");
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -37,6 +42,19 @@ export default function IdVerificationModal({
     setError("");
     setSaving(false);
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !cameraOpen) onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = "";
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [isOpen, cameraOpen, onClose]);
 
   /**
    * Upload a blob (from either the file picker or the in-app camera)
@@ -108,7 +126,11 @@ export default function IdVerificationModal({
         aria-hidden
       />
       <div className="fixed inset-0 z-[90] flex items-start justify-center p-4 sm:p-8 overflow-y-auto">
-        <div className="bg-store-bg w-full max-w-[880px] my-8 relative">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="bg-store-bg w-full max-w-[880px] my-8 relative"
+        >
           <button
             type="button"
             onClick={onClose}
@@ -119,15 +141,20 @@ export default function IdVerificationModal({
           </button>
 
           <h2 className="font-serif text-[26px] sm:text-[36px] text-store-accent text-center pt-12 pb-6 font-normal">
-            ID Verification Required
+            {isAccount
+              ? hasExistingId
+                ? "Replace Your ID"
+                : "Upload Your ID"
+              : "ID Verification Required"}
           </h2>
 
           <div className="px-6 sm:px-12 pb-12">
             {state === "uploaded" && uploadedUrl ? (
               <div>
                 <p className="text-center text-[13px] text-store-fg-muted max-w-[520px] mx-auto leading-relaxed mb-10">
-                  Thank you for uploading your ID. You can now proceed to
-                  checkout.
+                  {isAccount
+                    ? "Thank you for uploading your ID. Save below to submit it for verification."
+                    : "Thank you for uploading your ID. You can now proceed to checkout."}
                 </p>
 
                 <div className="max-w-[600px] mx-auto">
@@ -169,7 +196,11 @@ export default function IdVerificationModal({
                       disabled={saving}
                       className="px-12 py-3.5 bg-store-accent text-white text-[11px] tracking-[0.22em] uppercase font-medium hover:bg-store-accent-hover transition-colors cursor-pointer disabled:opacity-60"
                     >
-                      {saving ? "Saving…" : "Proceed to Checkout"}
+                      {saving
+                        ? "Saving…"
+                        : isAccount
+                          ? "Save ID"
+                          : "Proceed to Checkout"}
                     </button>
                   </div>
                 </div>
@@ -177,9 +208,11 @@ export default function IdVerificationModal({
             ) : (
               <>
                 <p className="text-center text-[13px] text-store-fg-muted max-w-[520px] mx-auto leading-relaxed mb-12">
-                  You haven&apos;t uploaded your ID yet. Take a photo or upload
-                  a file below to proceed with checkout. Make sure your ID
-                  follows the guidelines below.
+                  {isAccount
+                    ? hasExistingId
+                      ? "Take a new photo or upload a file below to replace your current ID. Make sure your ID follows the guidelines below."
+                      : "Take a photo or upload a file below to verify your account. Make sure your ID follows the guidelines below."
+                    : "You haven't uploaded your ID yet. Take a photo or upload a file below to proceed with checkout. Make sure your ID follows the guidelines below."}
                 </p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-10 sm:gap-16 max-w-[660px] mx-auto mb-14">

@@ -562,11 +562,11 @@ export default function AvailabilityModal({
   return (
     <>
       <div
-        className="fixed inset-0 bg-black/30 z-40"
+        className="fixed inset-0 bg-black/30 z-[60]"
         onClick={onClose}
         aria-hidden
       />
-      <div className="fixed inset-0 z-50 flex items-start justify-center p-4 sm:p-8 overflow-y-auto">
+      <div className="fixed inset-0 z-[70] flex items-start justify-center p-4 sm:p-8 overflow-y-auto">
         <div
           aria-busy={loading}
           className="bg-store-bg w-full max-w-[1100px] my-8 relative"

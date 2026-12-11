@@ -178,6 +178,7 @@ export default function StorefrontHeader({
           <div className="flex items-center gap-3 sm:gap-6 text-[#485642]">
             <button
               type="button"
+              data-search-toggle
               aria-label={isSearchOpen ? "Close search" : "Search"}
               aria-expanded={isSearchOpen}
               onClick={() => setIsSearchOpen((v) => !v)}
@@ -277,7 +278,21 @@ export default function StorefrontHeader({
                 ))}
               </ul>
             </nav>
-            <div className="px-6 py-5 border-t border-[#DFDDD4]">
+            <div className="px-6 py-5 border-t border-[#DFDDD4] space-y-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMenuOpen(false);
+                  setOpenCart("fitting");
+                }}
+                className="w-full flex items-center justify-between text-[12px] tracking-[0.16em] uppercase text-[#3B4736] hover:text-[#1F261C] transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-3">
+                  <FittingHangerIcon className="w-5 h-5 flex-shrink-0" />
+                  Fitting Cart
+                </span>
+                <FittingCartBadge />
+              </button>
               <Link
                 href="/account"
                 onClick={() => setIsMenuOpen(false)}

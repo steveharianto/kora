@@ -60,12 +60,12 @@ export default function FilterDrawer({
   return (
     <>
       <div
-        className="fixed inset-0 bg-black/30 z-40"
+        className="fixed inset-0 bg-black/30 z-[60]"
         onClick={onClose}
         aria-hidden="true"
       />
 
-      <aside className="fixed top-0 right-0 bottom-0 w-full max-w-[520px] bg-store-bg z-50 flex flex-col shadow-2xl">
+      <aside className="fixed top-0 right-0 bottom-0 w-full max-w-[520px] bg-store-bg z-[70] flex flex-col shadow-2xl">
         <div className="flex items-center justify-between px-7 pt-7 pb-5">
           <h2 className="font-serif text-[28px] tracking-[0.02em] text-store-fg">
             Filter

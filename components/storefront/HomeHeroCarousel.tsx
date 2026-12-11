@@ -59,6 +59,17 @@ export default function HomeHeroCarousel() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
       if (e.key === "ArrowLeft") prev();
       if (e.key === "ArrowRight") next();
     };
@@ -100,26 +111,33 @@ export default function HomeHeroCarousel() {
         </div>
       ))}
 
-      {SLIDES.map((slide, i) => (
-        <div
-          key={slide.title}
-          className={`absolute inset-0 flex flex-col items-center justify-center text-center px-6 transition-opacity duration-700 ${
-            i === active
-              ? "opacity-100 pointer-events-auto z-20"
-              : "opacity-0 pointer-events-none z-10"
-          }`}
-        >
-          <h1 className="font-serif font-normal text-[44px] sm:text-[64px] leading-[1.05] tracking-[0.005em] text-[#FBF9F5] drop-shadow-sm mb-8">
-            {slide.title}
-          </h1>
-          <Link
-            href={slide.href}
-            className="inline-block bg-[#ECEBE4] text-[#1F261C] px-9 py-3 text-[11px] uppercase tracking-[0.22em] font-medium hover:bg-white transition-colors shadow-md"
+      {SLIDES.map((slide, i) => {
+        const isActive = i === active;
+        const HeadingTag = isActive ? "h1" : "p";
+        return (
+          <div
+            key={slide.title}
+            aria-hidden={!isActive}
+            inert={!isActive}
+            className={`absolute inset-0 flex flex-col items-center justify-center text-center px-6 transition-opacity duration-700 ${
+              isActive
+                ? "opacity-100 pointer-events-auto z-20"
+                : "opacity-0 pointer-events-none z-10"
+            }`}
           >
-            Shop Now
-          </Link>
-        </div>
-      ))}
+            <HeadingTag className="font-serif font-normal text-[44px] sm:text-[64px] leading-[1.05] tracking-[0.005em] text-[#FBF9F5] drop-shadow-sm mb-8">
+              {slide.title}
+            </HeadingTag>
+            <Link
+              href={slide.href}
+              tabIndex={isActive ? undefined : -1}
+              className="inline-block bg-[#ECEBE4] text-[#1F261C] px-9 py-3 text-[11px] uppercase tracking-[0.22em] font-medium hover:bg-white transition-colors shadow-md"
+            >
+              Shop Now
+            </Link>
+          </div>
+        );
+      })}
 
       <button
         type="button"

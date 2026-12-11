@@ -145,7 +145,7 @@ export default async function StorefrontHomePage() {
           </div>
           <div className="w-full flex justify-center lg:justify-end">
             <Link
-              href="/shop"
+              href="/shop?filter=new"
               className="bg-[#ECEBE4] text-[#1F261C] px-8 py-3 text-[11px] uppercase tracking-[0.2em] font-medium hover:bg-white transition-colors shadow-lg"
             >
               See What&apos;s New

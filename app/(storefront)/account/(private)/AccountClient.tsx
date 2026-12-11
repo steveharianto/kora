@@ -332,6 +332,8 @@ export default function AccountClient({
           setKtpOpen(false);
           router.refresh();
         }}
+        mode="account"
+        hasExistingId={ktpUploaded}
       />
     </div>
   );
