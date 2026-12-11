@@ -34,7 +34,7 @@ export default function PureSvgBarChart({ data, height = 170 }: BarChartProps) {
         {[0, 0.5, 1].map((ratio) => {
           const y = usableHeight * (1 - ratio) + 10;
           const val = maxVal * ratio;
-          const label = val >= 1000000 ? `${(val / 1000000).toFixed(1)} jt` : val > 0 ? `${val / 1000} rb` : '0';
+          const label = val >= 1000000 ? `${(val / 1000000).toFixed(1)}M` : val > 0 ? `${Math.round(val / 1000)}k` : '0';
           return (
             <g key={ratio}>
               <line

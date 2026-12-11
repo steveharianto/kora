@@ -167,7 +167,7 @@ export async function GET(
       'QC Issues',
       'Deposit Held',
       'QC Deduction',
-      'Return Ongkir',
+      'Return Shipping Cost',
       'Net Refund',
       'Destination Account',
       'Status',

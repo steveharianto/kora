@@ -214,7 +214,7 @@ export default function SearchPanel({ isOpen, onClose }: Props) {
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-[12.5px] text-[#2D3828] font-medium leading-snug truncate group-hover:text-[#64765B] transition-colors">
-                      {p.sku} -{p.name}
+                      {p.sku}-{p.name}
                     </p>
                     <p className="text-[11px] text-[#6A7563] mt-0.5 truncate">
                       Brand: {p.brand || "—"}

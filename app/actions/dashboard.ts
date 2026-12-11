@@ -221,7 +221,7 @@ export async function getDashboardMetrics(
     .slice(0, 6);
   const topDress = sortedDresses[0];
   const topDressLeadText = topDress
-    ? `${topDress.name} leads with Rp ${(topDress.revenue / 1000000).toFixed(1)} jt — ${topDress.sharePercent}% of this period's dress revenue across ${totalDistinctStyles} style${totalDistinctStyles === 1 ? "" : "s"}`
+    ? `${topDress.name} leads with Rp${(topDress.revenue / 1000000).toFixed(1)}M — ${topDress.sharePercent}% of this period's dress revenue across ${totalDistinctStyles} style${totalDistinctStyles === 1 ? "" : "s"}`
     : "No dress rentals recorded in this window.";
 
   const totalOrders = currentOrders.length;

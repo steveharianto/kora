@@ -133,7 +133,7 @@ export default function AboutPage() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-14">
             <div className="flex flex-col items-center gap-4">
               <WhatsAppIcon className="w-10 h-10 text-store-accent" />
-              <p className="font-serif text-[17px] text-store-fg">Whatsapp</p>
+              <p className="font-serif text-[17px] text-store-fg">WhatsApp</p>
               <div className="text-[12px] text-store-fg-muted leading-relaxed space-y-1">
                 <p>
                   Admin 1 (Sheha):{" "}

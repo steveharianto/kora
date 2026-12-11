@@ -450,7 +450,7 @@ export default function ProductDetail({
               )}
               {activeTab === "fitting" && (
                 <div className="space-y-5 text-[13.5px]">
-                  <p>Want to try before you rent? Book in-store fitting.</p>
+                  <p>Want to try before you rent? Book an in-store fitting.</p>
                   <div>
                     <p className="text-store-fg mb-1">Normal Working Hours</p>
                     <p>— Monday – Friday: 10 AM – 5 PM</p>
@@ -458,7 +458,7 @@ export default function ProductDetail({
                   </div>
                   <div>
                     <p className="text-store-fg mb-1">
-                      After Working Hours (+100k)
+                      After Working Hours (+Rp100.000)
                     </p>
                     <p>— Monday – Friday: 5 PM – 6 PM</p>
                     <p>— Saturday: 1 PM – 3 PM</p>

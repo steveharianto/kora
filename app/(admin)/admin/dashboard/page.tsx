@@ -65,7 +65,7 @@ export default async function AdminDashboardPage({
                     <div className="flex-1 bg-[#F1EEE7] h-4 rounded-sm overflow-hidden flex items-center">
                       <div className="bg-[#4A7C4E] h-full rounded-sm" style={{ width: `${barWidthPercent}%` }} />
                     </div>
-                    <span className="w-16 text-right text-muted font-mono">{(dress.revenue / 1000000).toFixed(1)} jt</span>
+                    <span className="w-16 text-right text-muted font-mono">Rp{(dress.revenue / 1000000).toFixed(1)}M</span>
                   </div>
                 );
               })

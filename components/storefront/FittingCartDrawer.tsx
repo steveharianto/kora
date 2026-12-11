@@ -118,7 +118,7 @@ export default function FittingCartDrawer({ isOpen, onClose }: Props) {
             <h2 className="font-serif text-[26px] sm:text-[34px] text-store-accent leading-[1.35] font-normal mb-12">
               Thank you for booking your fitting session!
               <br />
-              See you at our studio
+              See you at our showroom.
             </h2>
             <button
               type="button"
@@ -132,7 +132,7 @@ export default function FittingCartDrawer({ isOpen, onClose }: Props) {
           <>
             <div className="flex items-start justify-between px-8 sm:px-10 pt-8 sm:pt-10 pb-8 gap-4">
               <h2 className="font-serif text-[24px] sm:text-[30px] text-store-accent leading-[1.15] font-normal">
-                Book Fitting Session Cart ({totalItems})
+                Fitting Cart ({totalItems})
               </h2>
               <button
                 type="button"
@@ -147,7 +147,7 @@ export default function FittingCartDrawer({ isOpen, onClose }: Props) {
             <div className="flex-1 overflow-y-auto px-8 sm:px-10 pb-8">
               {sessions.length === 0 ? (
                 <p className="text-[13px] text-store-fg-muted">
-                  Book fitting session cart is empty.
+                  Your fitting cart is empty.
                 </p>
               ) : (
                 <>

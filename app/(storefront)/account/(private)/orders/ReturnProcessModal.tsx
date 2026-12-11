@@ -134,7 +134,7 @@ export default function ReturnProcessModal({
     step === "kora-form"
       ? "Schedule Your Pickup"
       : step === "self-form"
-        ? "Return by Yourself"
+        ? "Return It Yourself"
         : "Return Process";
 
   const canGoBack = step === "kora-form" || step === "self-form";
@@ -181,14 +181,14 @@ export default function ReturnProcessModal({
             {step === "choose" && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 max-w-[840px] mx-auto">
                 <ChoiceCard
-                  title="Kora Helps You"
+                  title="KORA Helps You"
                   body="We'll arrange a convenient pick-up for your return. Simply choose a date, and our team will collect it from your doorstep."
                   icon={<KoraHelpsIcon />}
                   onClick={handleKoraHelpsClick}
                 />
                 <ChoiceCard
                   title="Return It Yourself"
-                  body="Prefer to arrange the return yourself? Please enter your return details below. This will help us track your return efficiently."
+                  body="Prefer to arrange the return yourself? Select this option to enter your return details."
                   icon={<ReturnYourselfIcon />}
                   onClick={() => setStep("self-form")}
                 />

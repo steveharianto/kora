@@ -229,7 +229,7 @@ export const NOTIFICATION_REGISTRY: Record<string, NotificationDef> = {
     label: "Fitting Reminder",
     description: "Reminder for an upcoming showroom appointment.",
     fallbackTemplate:
-      "Hi [CUSTOMER_NAME], reminder for your fitting appointment tomorrow at [FITTING_TIME]. See you at our showroom!",
+      "Hi [CUSTOMER_NAME], reminder for your fitting appointment on [FITTING_TIME]. See you at our showroom!",
     vars: [
       {
         key: "CUSTOMER_NAME",

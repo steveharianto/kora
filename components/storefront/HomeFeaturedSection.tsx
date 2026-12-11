@@ -60,7 +60,7 @@ export default function HomeFeaturedSection({
       <div className="flex flex-col md:flex-row md:items-end justify-between mb-10 gap-4">
         <div>
           <h2 className="font-serif text-[28px] sm:text-[36px] font-normal tracking-[0.01em] text-[#2D3828] mb-2">
-            Rent me once, Head be turning Twice!
+            Rent me once, heads be turning twice!
           </h2>
           <p className="text-xs text-[#6A7563] max-w-xl">
             Romanticize your life with high-quality designer pieces — for a
@@ -71,7 +71,7 @@ export default function HomeFeaturedSection({
           href="/shop"
           className="hidden sm:inline-block self-start md:self-auto bg-[#64765B] text-white px-5 py-2.5 text-[10.5px] uppercase tracking-[0.16em] font-medium hover:bg-[#52624B] transition-colors"
         >
-          See All Collection
+          See Full Collection
         </Link>
       </div>
       {/* Featured — below fold on every breakpoint, so no data-preload.
@@ -157,7 +157,7 @@ export default function HomeFeaturedSection({
         href="/shop"
         className="sm:hidden mt-6 inline-block bg-[#64765B] text-white px-5 py-2.5 text-[10.5px] uppercase tracking-[0.16em] font-medium hover:bg-[#52624B] transition-colors"
       >
-        See All Collection
+        See Full Collection
       </Link>
     </section>
   );

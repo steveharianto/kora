@@ -234,7 +234,7 @@ export default function ReportsClient({
                   tone="warn"
                 />
                 <KPI
-                  label="Shipping Ongkir"
+                  label="Shipping Fee"
                   value={formatRupiah(shippingFees)}
                 />
                 <KPI

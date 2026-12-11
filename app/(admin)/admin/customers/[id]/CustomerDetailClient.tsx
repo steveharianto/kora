@@ -146,7 +146,7 @@ export default function CustomerDetailClient({
   };
 
   const handleDeleteAddress = async (id: number) => {
-    if (!confirm("Hapus alamat ini?")) return;
+    if (!confirm("Delete this address?")) return;
     setLoading(true);
     await deleteAddress(id, customer.id);
     router.refresh();
@@ -194,7 +194,7 @@ export default function CustomerDetailClient({
   };
 
   const handleDeleteCustomer = async () => {
-    if (!confirm("Hapus customer ini? Tindakan ini tidak dapat dibatalkan."))
+    if (!confirm("Delete this customer? This action cannot be undone."))
       return;
     setLoading(true);
     const res = await deleteCustomer(customer.id);
@@ -434,7 +434,7 @@ export default function CustomerDetailClient({
 
             {addresses.length === 0 ? (
               <p className="text-sm text-muted py-3">
-                Belum ada alamat yang tersimpan.
+                No saved addresses yet.
               </p>
             ) : (
               <div className="space-y-3">
@@ -503,7 +503,7 @@ export default function CustomerDetailClient({
                           rel="noreferrer"
                           className="text-wine-ink underline"
                         >
-                          Buka di Maps
+                          Open in Maps
                         </a>
                       </div>
                     )}
@@ -681,7 +681,7 @@ export default function CustomerDetailClient({
             </h3>
             {orders.length === 0 ? (
               <p className="text-sm text-muted">
-                Belum ada order untuk customer ini.
+                No orders yet for this customer.
               </p>
             ) : (
               <div className="space-y-2">
@@ -714,11 +714,11 @@ export default function CustomerDetailClient({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 overflow-y-auto">
           <div className="bg-card border border-line rounded-xl w-full max-w-xl p-6 shadow-xl relative my-8 animate-in fade-in zoom-in-95">
             <h2 className="font-serif text-[22px] font-normal mb-1">
-              {editingAddress ? "Edit Alamat" : "Tambah Alamat Baru"}
+              {editingAddress ? "Edit Address" : "Add New Address"}
             </h2>
             <p className="text-[13px] text-muted mb-4">
-              Cari alamat atau geser pin pada peta untuk melengkapi koordinat
-              pengiriman Biteship.
+              Search for an address or drag the pin on the map to set Biteship
+              delivery coordinates.
             </p>
 
             <form onSubmit={handleSaveAddress} className="space-y-3.5">
@@ -739,11 +739,11 @@ export default function CustomerDetailClient({
               <div className="grid grid-cols-2 gap-3 pt-2">
                 <div>
                   <label className="block text-[11px] tracking-[0.14em] uppercase text-muted mb-1">
-                    Label Alamat
+                    Address Label
                   </label>
                   <input
                     value={addressForm.label}
-                    placeholder="Rumah, Kantor, Studio..."
+                    placeholder="Home, Office, Studio..."
                     onChange={(e) =>
                       setAddressForm({ ...addressForm, label: e.target.value })
                     }
@@ -752,7 +752,7 @@ export default function CustomerDetailClient({
                 </div>
                 <div>
                   <label className="block text-[11px] tracking-[0.14em] uppercase text-muted mb-1">
-                    Kota <span className="text-bad">*</span>
+                    City <span className="text-bad">*</span>
                   </label>
                   <input
                     required
@@ -767,7 +767,7 @@ export default function CustomerDetailClient({
 
               <div>
                 <label className="block text-[11px] tracking-[0.14em] uppercase text-muted mb-1">
-                  Alamat Lengkap <span className="text-bad">*</span>
+                  Full Address <span className="text-bad">*</span>
                 </label>
                 <textarea
                   required
@@ -779,7 +779,7 @@ export default function CustomerDetailClient({
                       street_address: e.target.value,
                     })
                   }
-                  placeholder="Nama jalan, nomor rumah, RT/RW, patokan..."
+                  placeholder="Street name, building/house number, landmarks..."
                   className="w-full text-[13px] border border-line rounded-lg px-3 py-2 bg-[#FDFCFA] focus:ring-2 focus:ring-[#CAD3C5] focus:outline-none"
                 />
               </div>
@@ -787,7 +787,7 @@ export default function CustomerDetailClient({
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block text-[11px] tracking-[0.14em] uppercase text-muted mb-1">
-                    Kode Pos
+                    Postal Code
                   </label>
                   <input
                     value={addressForm.postal_code}
@@ -857,7 +857,7 @@ export default function CustomerDetailClient({
                   htmlFor="is_default_check"
                   className="text-xs text-ink cursor-pointer"
                 >
-                  Jadikan alamat utama (Default address)
+                  Set as default address
                 </label>
               </div>
 
@@ -867,14 +867,14 @@ export default function CustomerDetailClient({
                   onClick={() => setIsAddressModalOpen(false)}
                   className="px-4 py-2 border border-line rounded-lg text-xs font-medium hover:bg-[#F6F4EF] cursor-pointer"
                 >
-                  Batal
+                  Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={loading}
                   className="px-4 py-2 bg-wine text-white rounded-lg text-xs font-medium hover:bg-[#181E15] disabled:opacity-50 cursor-pointer"
                 >
-                  {loading ? "Menyimpan..." : "Simpan Alamat"}
+                  {loading ? "Saving..." : "Save Address"}
                 </button>
               </div>
             </form>

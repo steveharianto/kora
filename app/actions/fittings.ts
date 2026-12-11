@@ -475,7 +475,7 @@ export async function markFittingReminderSent(fittingId: string) {
         FITTING_DATE: String(fitting.date),
       },
       fallbackTemplate:
-        "Hi [CUSTOMER_NAME], reminder for your fitting appointment tomorrow at [FITTING_TIME]. See you at our showroom!",
+        "Hi [CUSTOMER_NAME], reminder for your fitting appointment on [FITTING_TIME]. See you at our showroom!",
     });
 
     revalidatePath("/admin/fittings");

@@ -670,7 +670,7 @@ export default function WeekSlotPicker({
                 >
                   {s.slot} – {s.end}
                   {s.isAfterHours && (
-                    <span className="ml-1 opacity-80">* (+Rp100k)</span>
+                    <span className="ml-1 opacity-80">* (+Rp100.000)</span>
                   )}
                 </button>
               );
@@ -747,7 +747,7 @@ export default function WeekSlotPicker({
           Session
         </span>
         <span className="text-store-fg-subtle">
-          * : After Working Hours (additional fee: 100k/item)
+          * After Working Hours (additional fee: Rp100.000/session)
         </span>
       </div>
 

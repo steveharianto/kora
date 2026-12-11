@@ -148,7 +148,11 @@ export default function CreateFittingSessionPage() {
       {!isComplete && (
         <div className="mb-6 p-4 rounded-xl border border-bad/30 bg-bad-bg/60 text-[13px] text-ink flex items-center justify-between flex-wrap gap-3">
           <div>
-            <strong>Incomplete — {missingFields.length} required fields still empty.</strong> This fitting session stays in Schedule until every field marked * is filled.
+            <strong>
+              Incomplete — {missingFields.length} required{" "}
+              {missingFields.length === 1 ? "field" : "fields"} still empty.
+            </strong>{" "}
+            Fill in every field marked * before creating this fitting session.
           </div>
           <div className="flex gap-2">
             {missingFields.map((field) => (
@@ -184,7 +188,7 @@ export default function CreateFittingSessionPage() {
                 onChange={(e) => setSelectedCustomerId(e.target.value)}
                 className="w-full text-[13px] border border-line rounded-lg px-3 py-2 bg-[#FDFCFA] focus:ring-1 focus:ring-wine focus:outline-none"
               >
-                <option value="">Search customer name...</option>
+                <option value="">Select a customer...</option>
                 {customers.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.first_name} {c.last_name || ''} ({c.phone})
@@ -240,7 +244,7 @@ export default function CreateFittingSessionPage() {
                         value={s.slot}
                         disabled={s.isBooked}
                       >
-                        {s.slot} {s.isAfterHours ? '(+Rp 100.000)' : ''} {s.isBooked ? '— Booked' : ''}
+                        {s.slot} {s.isAfterHours ? '(+Rp100.000)' : ''} {s.isBooked ? '— Booked' : ''}
                       </option>
                     ))}
                   </select>

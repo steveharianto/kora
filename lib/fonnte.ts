@@ -96,7 +96,7 @@ function classifyError(
     return {
       code: "invalid_token",
       message:
-        "Fonnte rejected the token. Open /api/debug/fonnte to see the raw response.",
+        "Fonnte rejected the token. Verify FONNTE_TOKEN in your environment settings and check the Fonnte dashboard.",
     };
   }
 

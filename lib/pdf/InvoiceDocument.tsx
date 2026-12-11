@@ -16,6 +16,7 @@ import {
   renderToBuffer,
 } from "@react-pdf/renderer";
 import { formatRupiah } from "@/lib/utils";
+import { SHOWROOM_ADDRESS } from "@/lib/business/contactInfo";
 
 const styles = StyleSheet.create({
   page: {
@@ -193,7 +194,7 @@ export function InvoiceDocument({ order }: Props) {
               Designer Apparel Rental &amp; Curated Archive
             </Text>
             <Text style={styles.brandSub}>
-              Jakarta Selatan — biteship pickup hub
+              {SHOWROOM_ADDRESS.replace("\n", " ")}
             </Text>
           </View>
           <View>
@@ -221,7 +222,7 @@ export function InvoiceDocument({ order }: Props) {
             <Text style={styles.sectionLabel}>Rental Schedule</Text>
             <Text style={styles.td}>
               Event Date: {order.event_start_date || "—"} ({order.event_days}{" "}
-              day)
+              {Number(order.event_days) === 1 ? "day" : "days"})
             </Text>
             <Text style={styles.td}>
               Dispatched: {order.pickup_date || "—"}

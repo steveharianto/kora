@@ -258,7 +258,7 @@ export default function AccountClient({
                 <div className="flex items-center justify-center gap-3 text-store-fg-muted">
                   <Upload className="w-5 h-5" strokeWidth={1.5} />
                   <span className="text-[13px] tracking-wide">
-                    Upload your ID (KTP) Photos Here
+                    Upload Your ID (KTP) Photo Here
                   </span>
                 </div>
               </button>

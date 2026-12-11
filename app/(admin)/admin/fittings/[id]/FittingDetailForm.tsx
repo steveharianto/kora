@@ -244,7 +244,7 @@ export default function FittingDetailForm({
 
           <div className="flex items-center gap-1.5 pl-2 ml-1 border-l border-line">
             <label className="text-[10px] uppercase tracking-wider text-muted font-medium">
-              Fulfilment
+              Fulfillment
             </label>
             <select
               value={convertMethod}

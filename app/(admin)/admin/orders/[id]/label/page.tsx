@@ -179,7 +179,7 @@ export default async function OrderShippingLabelPage({
             {order.street_address}
           </div>
           <div className="text-[11px] font-bold uppercase mt-0.5">
-            {order.city} {order.postal_code ? `, ${order.postal_code}` : ''}
+            {order.city}{order.postal_code ? `, ${order.postal_code}` : ''}
           </div>
         </div>
 
@@ -198,7 +198,8 @@ export default async function OrderShippingLabelPage({
         {/* Rental Item Manifest */}
         <div className="py-1.5 border-b-2 border-black">
           <div className="text-[8.5px] font-mono tracking-widest uppercase font-bold text-neutral-500 mb-0.5">
-            RENTAL CONTENTS ({order.order_products?.length || 0} ITEM)
+            RENTAL CONTENTS ({order.order_products?.length || 0}{" "}
+            {(order.order_products?.length || 0) === 1 ? "ITEM" : "ITEMS"})
           </div>
           <div className="space-y-0.5 text-[9.5px]">
             {(order.order_products || []).slice(0, 2).map((p: any, i: number) => (

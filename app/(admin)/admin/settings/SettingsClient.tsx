@@ -1510,7 +1510,7 @@ export default function SettingsClient({
                             className="text-wine-ink underline text-xs cursor-pointer mr-3"
                           >
                             Make{" "}
-                            {u.role === "superadmin" ? "Staff" : "Superadmin"}
+                            {u.role === "superadmin" ? "Staff" : "Super Admin"}
                           </button>
                           <button
                             type="button"
@@ -1552,10 +1552,10 @@ export default function SettingsClient({
                   className="w-full text-[13px] border border-line rounded-lg px-3 py-2 bg-[#FDFCFA] disabled:bg-[#F6F4EF]"
                 >
                   <option value="superadmin_only">
-                    Superadmin only (recommended)
+                    Super Admin only (recommended)
                   </option>
                   <option value="staff_and_superadmin">
-                    Staff + Superadmin allowed
+                    Staff + Super Admin allowed
                   </option>
                 </select>
                 <p className="text-[11px] text-muted mt-1">
@@ -1803,7 +1803,7 @@ export default function SettingsClient({
 
                       {day.closed ? (
                         <span className="text-[12px] text-muted italic">
-                          No sessions on this day
+                          Closed
                         </span>
                       ) : (
                         <>

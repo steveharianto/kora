@@ -198,7 +198,7 @@ function CartRow({
             Rental Date&nbsp;&nbsp;
             {fmtDateRange(item.rentalStart, item.rentalEnd)}
           </p>
-          <p>Returning Date&nbsp;&nbsp;{fmtLongDate(item.rentalEnd)}</p>
+          <p>Return Date&nbsp;&nbsp;{fmtLongDate(item.rentalEnd)}</p>
         </div>
       </div>
 

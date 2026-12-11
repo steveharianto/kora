@@ -113,7 +113,7 @@ export default function CancelFittingModal({
             <div className="max-w-[480px] mx-auto border border-store-border-strong px-6 py-4 flex items-center justify-between mb-10">
               <span className="text-[13.5px] text-store-fg-muted">Cancellation Fee</span>
               <span className="text-[15px] text-store-fg font-semibold">
-                {fee > 0 ? `Rp ${fee.toLocaleString("id-ID")}` : "Free"}
+                {fee > 0 ? `Rp${fee.toLocaleString("id-ID")}` : "Free"}
               </span>
             </div>
 

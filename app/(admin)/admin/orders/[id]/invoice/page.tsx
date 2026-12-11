@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { notFound } from "next/navigation";
 import { formatRupiah } from "@/lib/utils";
+import { SHOWROOM_ADDRESS } from "@/lib/business/contactInfo";
 import PrintButton from "../PrintButton";
 
 export default async function OrderInvoicePage({
@@ -81,7 +82,7 @@ export default async function OrderInvoicePage({
               Designer Apparel Rental & Curated Archive
             </p>
             <p className="text-xs text-gray-500">
-              Jakarta Selatan — biteship pickup hub
+              {SHOWROOM_ADDRESS.replace("\n", " ")}
             </p>
           </div>
           <div className="text-right">
@@ -113,7 +114,8 @@ export default async function OrderInvoicePage({
             </h3>
             <p>
               <span className="text-gray-500">Event Date:</span>{" "}
-              {order.event_start_date || "—"} ({order.event_days} day)
+              {order.event_start_date || "—"} ({order.event_days}{" "}
+              {Number(order.event_days) === 1 ? "day" : "days"})
             </p>
             <p>
               <span className="text-gray-500">Dispatched:</span>{" "}

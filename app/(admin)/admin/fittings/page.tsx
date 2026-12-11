@@ -146,7 +146,7 @@ export default async function FittingsPage({
           href="/admin/fittings/new"
           className="px-4 py-2 bg-[#1A1F16] text-white rounded-lg text-xs font-semibold hover:bg-black transition flex items-center gap-1.5 shadow-sm"
         >
-          <Plus className="w-3.5 h-3.5" />+ Create Fitting Session
+          <Plus className="w-3.5 h-3.5" /> Create Fitting Session
         </Link>
       </div>
 

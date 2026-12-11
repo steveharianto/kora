@@ -59,7 +59,7 @@ export default async function TermsPage() {
             <p>
               Your booking is confirmed once the rental fee and deposit have
               been paid in full. Booking a fitting does not reserve an item, and
-              item is only secured once payment is complete. If two customers
+              an item is only secured once payment is complete. If two customers
               want the same item for the same dates, priority will be given to
               whoever completes payment first. All payments are handled through
               our secure payment provider, and prices shown at the time of
@@ -286,6 +286,7 @@ export default async function TermsPage() {
               >
                 daysinkora@gmail.com
               </a>
+              .
             </p>
           </Section>
         </Terms>

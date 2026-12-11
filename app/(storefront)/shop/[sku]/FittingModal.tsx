@@ -71,7 +71,7 @@ export default function FittingModal({ isOpen, onClose, sku, onAdded }: Props) {
                   : "bg-[#C5C5C5] text-white cursor-not-allowed"
               }`}
             >
-              Add to Book Fitting Cart
+              Add to Fitting Cart
             </button>
           </div>
         </div>

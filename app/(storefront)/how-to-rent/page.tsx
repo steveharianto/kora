@@ -23,7 +23,7 @@ const STEPS = [
   {
     n: 1,
     Icon: BrowseIcon,
-    title: "Browse & Pick your Date",
+    title: "Browse & Pick Your Date",
     body: "Find your dress and choose your event date. Optionally, book a showroom fitting first.",
   },
   {

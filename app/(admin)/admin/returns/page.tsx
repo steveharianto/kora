@@ -233,7 +233,7 @@ export default async function ReturnsPage({
           href="/admin/returns/new"
           className="px-4 py-2 bg-[#1A1F16] text-white rounded-lg text-xs font-semibold hover:bg-black transition flex items-center gap-1.5 shadow-sm"
         >
-          <Plus className="w-3.5 h-3.5" />+ Create Return Request
+          <Plus className="w-3.5 h-3.5" /> Create Return Request
         </Link>
       </div>
 
@@ -481,7 +481,7 @@ function ReturnsSection({
                     </td>
                     <td className="px-3 py-3 text-muted text-xs truncate max-w-[140px]">
                       {r.return_method?.includes("Biteship")
-                        ? "KORA arrang..."
+                        ? "KORA pickup"
                         : r.return_method || "—"}
                     </td>
                     <td className="px-3 py-3 text-muted">

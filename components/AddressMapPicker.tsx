@@ -213,18 +213,18 @@ export default function AddressMapPicker({ initialData, onChange }: AddressMapPi
         if (cleaned.length >= 3 && cleaned !== searchQuery.trim()) {
           data = await runNominatim(cleaned);
           if (data && data.length > 0) {
-            setSearchNotice(`Alamat spesifik tidak ditemukan di peta. Menampilkan area: "${cleaned}"`);
+            setSearchNotice(`Exact address not found on map. Showing area: "${cleaned}"`);
           }
         }
       }
 
       setSearchResults(data || []);
       if (!data || data.length === 0) {
-        setSearchNotice('Lokasi tidak ditemukan. Coba ketik nama jalan utama atau geser pin manual pada peta.');
+        setSearchNotice('Location not found. Try typing a main street name or dragging the pin manually.');
       }
     } catch {
       setSearchResults([]);
-      setSearchNotice('Gagal menghubungkan ke server peta. Silakan geser pin manual.');
+      setSearchNotice('Failed to connect to the map server. Please drag the pin manually.');
     } finally {
       setSearching(false);
     }
@@ -251,7 +251,7 @@ export default function AddressMapPicker({ initialData, onChange }: AddressMapPi
   // 7. Locate User via GPS
   const handleLocateMe = () => {
     if (!navigator.geolocation) {
-      alert('Browser tidak mendukung geolokasi GPS.');
+      alert('Your browser does not support GPS geolocation.');
       return;
     }
 
@@ -270,7 +270,7 @@ export default function AddressMapPicker({ initialData, onChange }: AddressMapPi
         setGeocoding(false);
       },
       () => {
-        alert('Gagal mendeteksi lokasi. Pastikan izin lokasi aktif.');
+        alert('Failed to detect location. Please ensure location permission is enabled.');
         setGeocoding(false);
       },
       { enableHighAccuracy: true, timeout: 8000 }
@@ -286,7 +286,7 @@ export default function AddressMapPicker({ initialData, onChange }: AddressMapPi
             <input
               ref={searchInputRef}
               type="text"
-              placeholder="Cari jalan, komplek perumahan, atau area..."
+              placeholder="Search street, residential complex, or area..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onKeyDown={(e) => {
@@ -323,12 +323,12 @@ export default function AddressMapPicker({ initialData, onChange }: AddressMapPi
             disabled={searching}
             className="px-3.5 py-2 text-xs font-semibold bg-wine text-white rounded-lg hover:bg-[#181E15] transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5 flex-shrink-0"
           >
-            {searching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Cari'}
+            {searching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Search'}
           </button>
 
           <button
             type="button"
-            title="Gunakan Lokasi GPS Saya"
+            title="Use my GPS location"
             onClick={handleLocateMe}
             disabled={geocoding}
             className="p-2 border border-line bg-white rounded-lg hover:bg-[#F6F4EF] text-ink transition cursor-pointer flex-shrink-0"
@@ -380,7 +380,7 @@ export default function AddressMapPicker({ initialData, onChange }: AddressMapPi
         {geocoding && (
           <div className="absolute top-2.5 left-2.5 z-20 bg-white/95 backdrop-blur-xs border border-line px-2.5 py-1 rounded-md text-[11px] font-medium shadow-sm flex items-center gap-1.5 text-ink">
             <Loader2 className="w-3 h-3 animate-spin text-wine" />
-            <span>Mengambil rincian alamat...</span>
+            <span>Fetching address details...</span>
           </div>
         )}
       </div>
@@ -389,10 +389,10 @@ export default function AddressMapPicker({ initialData, onChange }: AddressMapPi
       <div className="flex items-center justify-between text-[11px] text-muted pt-0.5">
         <span className="flex items-center gap-1">
           <CheckCircle2 className="w-3 h-3 text-[#2E7D47]" />
-          Klik peta atau seret pin untuk kalibrasi titik kurir.
+          Click the map or drag the pin to calibrate courier coordinates.
         </span>
         <span className="font-mono font-medium text-ink bg-[#F6F4EF] px-1.5 py-0.5 rounded border border-line">
-          {initialData?.latitude ? `${initialData.latitude}, ${initialData.longitude}` : 'Belum Ditandai'}
+          {initialData?.latitude != null && initialData?.longitude != null ? `${initialData.latitude}, ${initialData.longitude}` : 'Not pinned yet'}
         </span>
       </div>
     </div>

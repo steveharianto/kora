@@ -46,7 +46,7 @@ export default function AdminLoginPage() {
 
           <div>
             <label className="block text-[11px] font-medium tracking-wider uppercase text-[#7A7269] mb-1.5">
-              Email or username
+              Email
             </label>
             <input
               type="email"

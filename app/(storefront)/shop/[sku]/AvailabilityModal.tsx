@@ -716,7 +716,7 @@ export default function AvailabilityModal({
                       n="1"
                       color="#64765B"
                       date={infoDelivery ? fmtShort(infoDelivery) : "—"}
-                      text="Penerima menerima paket baju"
+                      text="Estimated package delivery"
                     />
                     <InfoRow
                       n="2"
@@ -728,22 +728,22 @@ export default function AvailabilityModal({
                       }
                       suffix={
                         infoEventCount > 1
-                          ? `(${infoEventCount} hari)`
+                          ? `(${infoEventCount} days)`
                           : undefined
                       }
-                      text="Hari-H acara"
+                      text={infoEventCount > 1 ? "Event days" : "Event day"}
                     />
                     <InfoRow
                       n="3"
                       color="#64765B"
                       date={infoRest ? fmtShort(infoRest) : "—"}
-                      text="REST & CHILL — kita sarankan penyewa untuk mengembalikan baju di hari ini untuk menghindari keterlambatan"
+                      text="Rest day — we recommend sending the dress back on this day to avoid late fees"
                     />
                     <InfoRow
                       n="4"
                       color="#64765B"
                       date={infoReturn ? fmtShort(infoReturn) : "—"}
-                      text="Deadline baju harus sudah dikembalikan — kirimkan resi ke admin sebelum jam 6 sore"
+                      text="Return deadline — please send your tracking number to our admin before 6:00 PM"
                       last
                     />
                   </div>
