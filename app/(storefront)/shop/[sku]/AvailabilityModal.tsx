@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import Image from "next/image";
 import { X, ChevronLeft, ChevronRight, MapPin, Minus, Plus } from "lucide-react";
 import {
-  getSkuAvailability,
+  getSkusAvailability,
   type SkuAvailability,
 } from "@/app/actions/storefront";
 import { resolveDeliveryLead, type DeliveryLeadTime } from "@/lib/shipping";
@@ -35,6 +35,7 @@ interface Props {
   addOnPrice: number;
   accessories: Accessory[];
   deliveryLeadTimes: DeliveryLeadTime[];
+  initialRange?: { start: string; end: string } | null;
   onAdded: (payload: {
     sku: string;
     rentalStart: string;
@@ -142,6 +143,16 @@ function buildCells(year: number, month: number): Cell[] {
   return cells;
 }
 
+function isSkuBlockedInRange(
+  avail: SkuAvailability | undefined,
+  from: string,
+  to: string,
+): boolean {
+  if (!avail) return false;
+  if (avail.globallyBlocked) return true;
+  return avail.blockedIntervals.some((iv) => iv.start <= to && iv.end >= from);
+}
+
 export default function AvailabilityModal({
   isOpen,
   onClose,
@@ -151,14 +162,24 @@ export default function AvailabilityModal({
   addOnPrice,
   accessories,
   deliveryLeadTimes,
+  initialRange,
   onAdded,
 }: Props) {
   const todayISO = useMemo(() => toISO(new Date()), []);
   const [year, setYear] = useState(() => new Date().getFullYear());
   const [month, setMonth] = useState(() => new Date().getMonth() + 1);
-  const [availData, setAvailData] = useState<SkuAvailability | null>(null);
-  const [loadedSku, setLoadedSku] = useState<string | null>(null);
-  const loading = isOpen && loadedSku !== sku;
+  const [availMap, setAvailMap] = useState<Record<string, SkuAvailability>>({});
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const allSkus = useMemo(
+    () => [sku, ...accessories.map((a) => a.sku)],
+    [sku, accessories],
+  );
+  const skuKey = useMemo(
+    () => allSkus.map((s) => s.toUpperCase()).sort().join("|"),
+    [allSkus],
+  );
+  const availData = availMap[sku.toUpperCase()] ?? null;
+  const loading = isOpen && loadedKey !== skuKey;
   const [eventStart, setEventStart] = useState<string | null>(null);
   const [eventEnd, setEventEnd] = useState<string | null>(null);
   const [desiredExtraDays, setDesiredExtraDays] = useState(0);
@@ -168,21 +189,63 @@ export default function AvailabilityModal({
   const [postalCode, setPostalCode] = useState("");
   const [addedAccessories, setAddedAccessories] = useState<string[]>([]);
   const [rangeError, setRangeError] = useState<string | null>(null);
+  const appliedInitialRef = useRef(false);
+
+  const canApplyInitial = useCallback(
+    (
+      range: { start: string; end: string } | null | undefined,
+      skuAvail: SkuAvailability | undefined,
+    ): { lo: string; hi: string; extra: number } | null => {
+      if (!range || !skuAvail) return null;
+      const lo = cmpISO(range.start, range.end) <= 0 ? range.start : range.end;
+      const hi = cmpISO(range.start, range.end) <= 0 ? range.end : range.start;
+      const extra = diffDays(lo, hi);
+      if (extra < 0 || extra > MAX_EXTRA_DAYS) return null;
+      const deliv = addDays(lo, -1);
+      const ret = addDays(hi, 2);
+      if (deliv < addDays(todayISO, BASE_PREP_DAYS)) return null;
+      if (isSkuBlockedInRange(skuAvail, deliv, ret)) return null;
+      return { lo, hi, extra };
+    },
+    [todayISO],
+  );
 
   useEffect(() => {
     if (!isOpen) return;
-    setEventStart(null);
-    setEventEnd(null);
-    setDesiredExtraDays(0);
+    appliedInitialRef.current = false;
     setDragAnchor(null);
     setDragHover(null);
     setIsDragging(false);
     setPostalCode("");
     setAddedAccessories([]);
     setRangeError(null);
-    const t = new Date();
-    setYear(t.getFullYear());
-    setMonth(t.getMonth() + 1);
+
+    const validPrefill = canApplyInitial(
+      initialRange,
+      availMap[sku.toUpperCase()],
+    );
+    if (validPrefill) {
+      setEventStart(validPrefill.lo);
+      setEventEnd(validPrefill.hi);
+      setDesiredExtraDays(validPrefill.extra);
+      appliedInitialRef.current = true;
+    } else {
+      setEventStart(null);
+      setEventEnd(null);
+      setDesiredExtraDays(0);
+    }
+
+    if (initialRange?.start) {
+      const d = parseISO(initialRange.start);
+      setYear(d.getFullYear());
+      setMonth(d.getMonth() + 1);
+    } else {
+      const t = new Date();
+      setYear(t.getFullYear());
+      setMonth(t.getMonth() + 1);
+    }
+    // Only run on modal open transition; availMap/initialRange are read at open time.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
   useEffect(() => {
@@ -193,39 +256,51 @@ export default function AvailabilityModal({
     };
   }, [isOpen]);
 
-  /* Prefetch all upcoming blocked intervals once per SKU on mount so both
-     initial open and every month change require zero waiting. */
+  /* Prefetch all upcoming blocked intervals once per SKU + accessories on mount
+     so both initial open and every month change require zero waiting. */
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const data = await getSkuAvailability(sku);
+      const map = await getSkusAvailability(allSkus);
       if (!cancelled) {
-        setAvailData(data);
-        setLoadedSku(sku);
+        setAvailMap(map);
+        setLoadedKey(skuKey);
+        if (isOpen && !appliedInitialRef.current) {
+          const validPrefill = canApplyInitial(
+            initialRange,
+            map[sku.toUpperCase()],
+          );
+          if (validPrefill) {
+            setEventStart(validPrefill.lo);
+            setEventEnd(validPrefill.hi);
+            setDesiredExtraDays(validPrefill.extra);
+            appliedInitialRef.current = true;
+          }
+        }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [sku]);
+  }, [allSkus, skuKey, sku, isOpen, initialRange, canApplyInitial]);
 
-  /* Silently refresh in the background only when opening a previously loaded SKU. */
+  /* Silently refresh in the background only when opening a previously loaded SKU set. */
   const prevOpenRef = useRef(false);
   useEffect(() => {
     const wasOpen = prevOpenRef.current;
     prevOpenRef.current = isOpen;
-    if (!isOpen || wasOpen || loadedSku !== sku) return;
+    if (!isOpen || wasOpen || loadedKey !== skuKey) return;
     let cancelled = false;
     (async () => {
-      const data = await getSkuAvailability(sku);
+      const map = await getSkusAvailability(allSkus);
       if (!cancelled) {
-        setAvailData(data);
+        setAvailMap(map);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [isOpen, sku, loadedSku]);
+  }, [isOpen, allSkus, skuKey, loadedKey]);
 
   const isDateBlocked = useCallback(
     (dateStr: string) => {
@@ -486,7 +561,43 @@ export default function AvailabilityModal({
     : desiredExtraDays;
   const addOnTotal = addOnPrice * extraDays;
   const previewLineTotal = rentalPrice + addOnTotal;
-  const lineTotal = infoEventCount > 0 ? previewLineTotal : 0;
+  const visibleAccessories = useMemo(
+    () =>
+      accessories.filter((a) => {
+        const av = availMap[a.sku.toUpperCase()];
+        if (av?.globallyBlocked) return false;
+        if (
+          committed &&
+          infoDelivery &&
+          infoReturn &&
+          isSkuBlockedInRange(av, infoDelivery, infoReturn)
+        ) {
+          return false;
+        }
+        return true;
+      }),
+    [accessories, availMap, committed, infoDelivery, infoReturn],
+  );
+
+  const effectiveAddedAccessories = useMemo(
+    () =>
+      addedAccessories.filter((accSku) =>
+        visibleAccessories.some((a) => a.sku === accSku),
+      ),
+    [addedAccessories, visibleAccessories],
+  );
+
+  const accessoriesTotal = useMemo(
+    () =>
+      effectiveAddedAccessories.reduce((sum, accSku) => {
+        const acc = visibleAccessories.find((a) => a.sku === accSku);
+        if (!acc) return sum;
+        return sum + acc.rentalPrice + acc.addOnPrice * extraDays;
+      }, 0),
+    [effectiveAddedAccessories, visibleAccessories, extraDays],
+  );
+
+  const lineTotal = infoEventCount > 0 ? previewLineTotal + accessoriesTotal : 0;
 
   const nextExtensionCheck = useMemo(() => {
     if (extraDays >= MAX_EXTRA_DAYS) {
@@ -534,7 +645,10 @@ export default function AvailabilityModal({
   }, [committed, earliestEventStart]);
 
   const canAddToCart = Boolean(
-    committed && selectionStillValid && postalCode.length >= 5,
+    committed &&
+      selectionStillValid &&
+      postalCode.length >= 5 &&
+      !isPostalUnrecognized,
   );
 
   const handleAddToCart = () => {
@@ -547,7 +661,7 @@ export default function AvailabilityModal({
       eventEnd: committed.hi,
       eventDays: infoEventCount,
       postalCode,
-      accessories: addedAccessories,
+      accessories: effectiveAddedAccessories,
     });
   };
 
@@ -767,9 +881,9 @@ export default function AvailabilityModal({
                     Extend Your Rental
                   </h3>
                   <p className="text-[12px] text-store-fg-muted leading-relaxed">
-                    Every KORA rental includes three days of wear. Need a little
-                    longer? Add extra days to your booking and keep the dress
-                    for the whole celebration.
+                    Every standard KORA rental includes 1 event day within a
+                    3-day rental window. Need extra event days? Add them here to
+                    keep the piece for the whole celebration.
                   </p>
                 </div>
 
@@ -815,7 +929,9 @@ export default function AvailabilityModal({
 
                 <div className="space-y-2 border-t border-[#DBD7C6] pt-3.5">
                   <div className="flex justify-between gap-3 text-[13px]">
-                    <span className="text-store-fg-muted">Rental (3 days)</span>
+                    <span className="text-store-fg-muted">
+                      Standard rental (1 event day)
+                    </span>
                     <span className="text-store-fg font-medium">
                       {formatRupiah(rentalPrice)}
                     </span>
@@ -963,19 +1079,19 @@ export default function AvailabilityModal({
                   courier transit. Please pick a later event date.
                 </div>
               )}
-              {accessories.length > 0 && (
+              {visibleAccessories.length > 0 && (
                 <div>
                   <h3 className="font-serif text-[17px] text-store-fg mb-2">
                     Complete Your Look
                   </h3>
                   <p className="text-[12px] text-store-fg-muted mb-4 leading-relaxed">
-                    The accessories listed below are confirmed available for the
-                    selected date, and the price reflects the same duration as
-                    the dress rental.
+                    {committed
+                      ? "The accessories listed below are confirmed available for the selected date, and the price reflects the same duration as the dress rental."
+                      : "Select your event date to confirm availability. Pricing reflects the same duration as your rental."}
                   </p>
                   <div className="space-y-3">
-                    {accessories.map((a) => {
-                      const added = addedAccessories.includes(a.sku);
+                    {visibleAccessories.map((a) => {
+                      const added = effectiveAddedAccessories.includes(a.sku);
                       const accTotal =
                         infoEventCount > 0
                           ? a.rentalPrice + a.addOnPrice * extraDays
@@ -1031,13 +1147,20 @@ export default function AvailabilityModal({
               <p className="text-[22px] font-semibold text-store-fg leading-none">
                 {infoEventCount > 0 ? formatRupiah(lineTotal) : "—"}
               </p>
-              {infoEventCount > 0 && extraDays > 0 && (
-                <p className="text-[11px] text-store-fg-muted mt-1">
-                  Rental (3 days) {formatRupiah(rentalPrice)} + Extension (
-                  {extraDays} {extraDays === 1 ? "day" : "days"}){" "}
-                  {addOnPrice > 0 ? formatRupiah(addOnTotal) : "Free"}
-                </p>
-              )}
+              {infoEventCount > 0 &&
+                (extraDays > 0 || effectiveAddedAccessories.length > 0) && (
+                  <p className="text-[11px] text-store-fg-muted mt-1">
+                    Standard rental (1 event day) {formatRupiah(rentalPrice)}
+                    {extraDays > 0 &&
+                      ` + Extension (${extraDays} ${extraDays === 1 ? "day" : "days"}) ${
+                        addOnPrice > 0 ? formatRupiah(addOnTotal) : "Free"
+                      }`}
+                    {effectiveAddedAccessories.length > 0 &&
+                      ` + Accessories (${effectiveAddedAccessories.length}) ${formatRupiah(
+                        accessoriesTotal,
+                      )}`}
+                  </p>
+                )}
             </div>
             <button
               type="button"

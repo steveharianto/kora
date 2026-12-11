@@ -17,13 +17,16 @@ export default function ProductCard({
   item,
   priority = false,
   appearDelay,
+  queryString,
 }: {
   item: Item;
   priority?: boolean;
   appearDelay?: number;
+  queryString?: string;
 }) {
   const router = useRouter();
-  const href = `/shop/${item.sku.toLowerCase()}`;
+  const baseHref = `/shop/${item.sku.toLowerCase()}`;
+  const href = queryString ? `${baseHref}?${queryString}` : baseHref;
   const [imgLoaded, setImgLoaded] = useState(false);
 
   const isAnimated = appearDelay !== undefined;

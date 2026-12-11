@@ -3,7 +3,7 @@
 import { useMemo, useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
-import { Plus, ChevronDown } from "lucide-react";
+import { Plus, ChevronDown, X } from "lucide-react";
 import ProductCard from "./ProductCard";
 import SortDropdown from "./SortDropdown";
 import FilterDrawer, { type FilterState } from "./FilterDrawer";
@@ -26,6 +26,7 @@ interface Item {
   dateAdded: string;
   category: string;
   availableThisWeek: boolean;
+  blockedIntervals: Array<{ start: string; end: string }>;
 }
 
 interface Props {
@@ -43,6 +44,12 @@ interface Props {
     brand: string;
     size: string;
     style: string;
+    intent?: string;
+    start?: string;
+    end?: string;
+    fitStart?: string;
+    fitEnd?: string;
+    fitSlot?: string;
   };
 }
 
@@ -69,6 +76,22 @@ function isoNDaysAgo(days: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+function addDaysISO(iso: string, days: number): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() + days);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+}
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function parseInitialRange(start?: string, end?: string): DateRange | null {
+  if (!start || !end || !ISO_DATE_RE.test(start) || !ISO_DATE_RE.test(end)) {
+    return null;
+  }
+  return start <= end ? { start, end } : { start: end, end: start };
+}
+
 type Intent = "rent" | "fitting";
 
 export default function ShopClient({ items, facets, initial }: Props) {
@@ -80,10 +103,16 @@ export default function ShopClient({ items, facets, initial }: Props) {
   const [presetFilter, setPresetFilter] = useState(initial.filter);
   const [query, setQuery] = useState(initial.q);
 
-  const [intent, setIntent] = useState<Intent>("rent");
-  const [rentRange, setRentRange] = useState<DateRange | null>(null);
-  const [fittingRange, setFittingRange] = useState<DateRange | null>(null);
-  const [fittingSession, setFittingSession] = useState("");
+  const [intent, setIntent] = useState<Intent>(
+    initial.intent === "fitting" ? "fitting" : "rent",
+  );
+  const [rentRange, setRentRange] = useState<DateRange | null>(() =>
+    parseInitialRange(initial.start, initial.end),
+  );
+  const [fittingRange, setFittingRange] = useState<DateRange | null>(() =>
+    parseInitialRange(initial.fitStart, initial.fitEnd),
+  );
+  const [fittingSession, setFittingSession] = useState(initial.fitSlot || "");
 
   const todayISO = useMemo(() => isoNDaysAgo(0), []);
   const tomorrowISO = useMemo(() => isoNDaysAgo(-1), []);
@@ -94,7 +123,7 @@ export default function ShopClient({ items, facets, initial }: Props) {
     styles: initial.style ? initial.style.split(",").filter(Boolean) : [],
   });
 
-  const initialKey = `${initial.q}|${initial.category}|${initial.filter}|${initial.sort}|${initial.brand}|${initial.size}|${initial.style}`;
+  const initialKey = `${initial.q}|${initial.category}|${initial.filter}|${initial.sort}|${initial.brand}|${initial.size}|${initial.style}|${initial.intent || ""}|${initial.start || ""}|${initial.end || ""}|${initial.fitStart || ""}|${initial.fitEnd || ""}|${initial.fitSlot || ""}`;
   const initialKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -107,6 +136,10 @@ export default function ShopClient({ items, facets, initial }: Props) {
     setCategory(initial.category);
     setPresetFilter(initial.filter);
     setQuery(initial.q);
+    setIntent(initial.intent === "fitting" ? "fitting" : "rent");
+    setRentRange(parseInitialRange(initial.start, initial.end));
+    setFittingRange(parseInitialRange(initial.fitStart, initial.fitEnd));
+    setFittingSession(initial.fitSlot || "");
     setFilters({
       brands: initial.brand ? initial.brand.split(",").filter(Boolean) : [],
       sizes: initial.size ? initial.size.split(",").filter(Boolean) : [],
@@ -126,32 +159,68 @@ export default function ShopClient({ items, facets, initial }: Props) {
   const syncUrl = useCallback(
     (
       next: Partial<{
+        q: string;
         sort: string;
         category: string;
         filter: string;
         brand: string;
         size: string;
         style: string;
+        intent: Intent;
+        start: string;
+        end: string;
+        fitStart: string;
+        fitEnd: string;
+        fitSlot: string;
       }>,
     ) => {
       const params = new URLSearchParams();
-      if (query) params.set("q", query);
+      const qVal = next.q ?? query;
+      if (qVal) params.set("q", qVal);
       const cat = next.category ?? category;
       const flt = next.filter ?? presetFilter;
       const srt = next.sort ?? sortBy;
       const br = next.brand ?? filters.brands.join(",");
       const sz = next.size ?? filters.sizes.join(",");
       const st = next.style ?? filters.styles.join(",");
+      const int = next.intent ?? intent;
+      const sDate = next.start ?? (rentRange?.start || "");
+      const eDate = next.end ?? (rentRange?.end || "");
+      const fsDate = next.fitStart ?? (fittingRange?.start || "");
+      const feDate = next.fitEnd ?? (fittingRange?.end || "");
+      const fSlot = next.fitSlot ?? fittingSession;
+
       if (cat) params.set("category", cat);
       if (flt) params.set("filter", flt);
       if (srt && srt !== "date-desc") params.set("sort", srt);
       if (br) params.set("brand", br);
       if (sz) params.set("size", sz);
       if (st) params.set("style", st);
+      if (int === "fitting") params.set("intent", "fitting");
+      if (sDate && eDate) {
+        params.set("start", sDate);
+        params.set("end", eDate);
+      }
+      if (fsDate && feDate) {
+        params.set("fitStart", fsDate);
+        params.set("fitEnd", feDate);
+      }
+      if (fSlot) params.set("fitSlot", fSlot);
       const qs = params.toString();
       router.replace(qs ? `/shop?${qs}` : "/shop", { scroll: false });
     },
-    [query, category, presetFilter, sortBy, filters, router],
+    [
+      query,
+      category,
+      presetFilter,
+      sortBy,
+      filters,
+      intent,
+      rentRange,
+      fittingRange,
+      fittingSession,
+      router,
+    ],
   );
 
   const filtered = useMemo(() => {
@@ -197,6 +266,30 @@ export default function ShopClient({ items, facets, initial }: Props) {
       );
     }
 
+    if (intent === "rent" && rentRange) {
+      const deliv = addDaysISO(rentRange.start, -1);
+      const ret = addDaysISO(rentRange.end, 2);
+      list = list.filter(
+        (i) =>
+          !i.blockedIntervals.some(
+            (iv) => iv.start <= ret && iv.end >= deliv,
+          ),
+      );
+    } else if (intent === "fitting" && fittingRange) {
+      list = list.filter((i) => {
+        if (i.blockedIntervals.length === 0) return true;
+        let cursor = fittingRange.start;
+        while (cursor <= fittingRange.end) {
+          const blockedOnDay = i.blockedIntervals.some(
+            (iv) => cursor >= iv.start && cursor <= iv.end,
+          );
+          if (!blockedOnDay) return true;
+          cursor = addDaysISO(cursor, 1);
+        }
+        return false;
+      });
+    }
+
     switch (sortBy) {
       case "alpha-asc":
         list.sort((a, b) => a.name.localeCompare(b.name));
@@ -219,9 +312,19 @@ export default function ShopClient({ items, facets, initial }: Props) {
     }
 
     return list;
-  }, [items, category, presetFilter, query, filters, sortBy]);
+  }, [
+    items,
+    category,
+    presetFilter,
+    query,
+    filters,
+    intent,
+    rentRange,
+    fittingRange,
+    sortBy,
+  ]);
 
-  const filterKey = `${sortBy}|${category}|${presetFilter}|${query}|${filters.brands.join(",")}|${filters.sizes.join(",")}|${filters.styles.join(",")}`;
+  const filterKey = `${sortBy}|${category}|${presetFilter}|${query}|${filters.brands.join(",")}|${filters.sizes.join(",")}|${filters.styles.join(",")}|${intent}|${rentRange ? `${rentRange.start}:${rentRange.end}` : ""}|${fittingRange ? `${fittingRange.start}:${fittingRange.end}` : ""}`;
 
   const [visibleState, setVisibleState] = useState({
     key: filterKey,
@@ -244,6 +347,12 @@ export default function ShopClient({ items, facets, initial }: Props) {
   };
 
   const { heading, subtitle } = useMemo(() => {
+    if (query) {
+      return {
+        heading: "Search Results",
+        subtitle: `${filtered.length} ${filtered.length === 1 ? "piece" : "pieces"} matching "${query}"`,
+      };
+    }
     if (category === "traditional")
       return {
         heading: "Traditional",
@@ -251,6 +360,8 @@ export default function ShopClient({ items, facets, initial }: Props) {
       };
     if (category === "accessories")
       return { heading: "Accessories", subtitle: "The finishing touches." };
+    if (category === "dresses")
+      return { heading: "All Dresses", subtitle: "Every dress, ready to rent." };
     if (presetFilter === "new")
       return { heading: "New Arrivals", subtitle: "Fresh in, ready to rent." };
     if (presetFilter === "available-now")
@@ -258,8 +369,25 @@ export default function ShopClient({ items, facets, initial }: Props) {
         heading: "Available This Week",
         subtitle: "Got an event coming up? These pieces are ready for you.",
       };
-    return { heading: "All Dresses", subtitle: "Every piece, ready to rent." };
-  }, [category, presetFilter]);
+    return {
+      heading: "All Collection",
+      subtitle: "Every piece, ready to rent.",
+    };
+  }, [query, filtered.length, category, presetFilter]);
+
+  const cardQuery = useMemo(() => {
+    const p = new URLSearchParams();
+    if (intent === "rent" && rentRange) {
+      p.set("intent", "rent");
+      p.set("start", rentRange.start);
+      p.set("end", rentRange.end);
+    } else if (intent === "fitting" && (fittingRange || fittingSession)) {
+      p.set("intent", "fitting");
+      if (fittingRange) p.set("fitDate", fittingRange.start);
+      if (fittingSession) p.set("fitSlot", fittingSession);
+    }
+    return p.toString();
+  }, [intent, rentRange, fittingRange, fittingSession]);
 
   const activeFilterCount =
     filters.brands.length +
@@ -294,6 +422,23 @@ export default function ShopClient({ items, facets, initial }: Props) {
             {heading}
           </h1>
           <p className="text-[13px] text-store-fg-muted mt-2">{subtitle}</p>
+          {query && (
+            <div className="mt-4 inline-flex items-center gap-2 border border-store-border-strong bg-[#F1EFE1] px-3 py-1.5 text-[11px] tracking-[0.14em] uppercase text-store-fg">
+              <span>Search: &ldquo;{query}&rdquo;</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery("");
+                  syncUrl({ q: "" });
+                }}
+                aria-label="Clear search"
+                className="inline-flex items-center gap-1 text-store-fg-muted hover:text-store-fg cursor-pointer ml-1"
+              >
+                <X className="w-3.5 h-3.5" strokeWidth={1.8} />
+                <span>Clear</span>
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-10">
@@ -309,7 +454,10 @@ export default function ShopClient({ items, facets, initial }: Props) {
                   type="button"
                   role="tab"
                   aria-selected={intent === "rent"}
-                  onClick={() => setIntent("rent")}
+                  onClick={() => {
+                    setIntent("rent");
+                    syncUrl({ intent: "rent" });
+                  }}
                   className={`px-6 h-11 text-[11px] tracking-[0.2em] uppercase font-medium transition-colors duration-150 cursor-pointer ${
                     intent === "rent"
                       ? "bg-store-accent text-white"
@@ -322,7 +470,10 @@ export default function ShopClient({ items, facets, initial }: Props) {
                   type="button"
                   role="tab"
                   aria-selected={intent === "fitting"}
-                  onClick={() => setIntent("fitting")}
+                  onClick={() => {
+                    setIntent("fitting");
+                    syncUrl({ intent: "fitting" });
+                  }}
                   className={`px-6 h-11 text-[11px] tracking-[0.2em] uppercase font-medium transition-colors duration-150 cursor-pointer border-l border-store-border-strong ${
                     intent === "fitting"
                       ? "bg-store-accent text-white"
@@ -339,7 +490,13 @@ export default function ShopClient({ items, facets, initial }: Props) {
                 <label className={LABEL_CLASS}>I want to rent between</label>
                 <ShopDateRangePicker
                   value={rentRange}
-                  onChange={setRentRange}
+                  onChange={(r) => {
+                    setRentRange(r);
+                    syncUrl({
+                      start: r?.start || "",
+                      end: r?.end || "",
+                    });
+                  }}
                   min={todayISO}
                   className="w-full sm:w-[340px]"
                 />
@@ -352,7 +509,13 @@ export default function ShopClient({ items, facets, initial }: Props) {
                   </label>
                   <ShopDateRangePicker
                     value={fittingRange}
-                    onChange={setFittingRange}
+                    onChange={(r) => {
+                      setFittingRange(r);
+                      syncUrl({
+                        fitStart: r?.start || "",
+                        fitEnd: r?.end || "",
+                      });
+                    }}
                     min={tomorrowISO}
                     className="w-full sm:w-[340px]"
                   />
@@ -363,16 +526,22 @@ export default function ShopClient({ items, facets, initial }: Props) {
                   <div className="relative w-[240px]">
                     <select
                       value={fittingSession}
-                      onChange={(e) => setFittingSession(e.target.value)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setFittingSession(val);
+                        syncUrl({ fitSlot: val });
+                      }}
                       className={SELECT_FIELD_CLASS}
                     >
                       <option value="">Any session</option>
                       <option value="10:00">10:00</option>
                       <option value="11:00">11:00</option>
+                      <option value="12:00">12:00</option>
                       <option value="13:00">13:00</option>
                       <option value="14:00">14:00</option>
                       <option value="15:00">15:00</option>
                       <option value="16:00">16:00</option>
+                      <option value="17:00">17:00</option>
                     </select>
                     <ChevronDown
                       className="w-4 h-4 text-store-fg-muted absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -424,6 +593,7 @@ export default function ShopClient({ items, facets, initial }: Props) {
               <ProductCard
                 key={item.sku}
                 item={item}
+                queryString={cardQuery || undefined}
                 priority={i < ABOVE_THE_FOLD}
                 appearDelay={
                   i >= PAGE_SIZE

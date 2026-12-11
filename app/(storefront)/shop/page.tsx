@@ -1,6 +1,9 @@
 import ShopClient from "./ShopClient";
 import { createClient } from "@/lib/supabase/server";
-import { getCachedShopRawItems } from "@/lib/cache/storefront";
+import {
+  getCachedShopRawItems,
+  isAccessoryClassification,
+} from "@/lib/cache/storefront";
 import {
   deriveSizeBucket,
   SIZE_BUCKET_ORDER,
@@ -15,29 +18,21 @@ export const metadata = {
 
 /* ── Storefront category taxonomy ────────────────────────────────── */
 
-const ACCESSORY_TYPES = [
-  "veil",
-  "belt / sash",
-  "belt/sash",
-  "jewelry",
-  "bag / clutch",
-  "bag/clutch",
-];
-
 const TRADITIONAL_TYPES = ["kebaya", "kaftan"];
 
 type StoreCategory = "dresses" | "traditional" | "accessories";
 
 function deriveStoreCategory(
   typeName: string | null | undefined,
+  categoryName: string | null | undefined,
   tags: string[],
 ): StoreCategory {
+  if (isAccessoryClassification(categoryName, typeName)) return "accessories";
   const t = String(typeName || "")
     .trim()
     .toLowerCase();
   const lowerTags = (tags || []).map((x) => String(x).toLowerCase());
 
-  if (ACCESSORY_TYPES.includes(t)) return "accessories";
   if (TRADITIONAL_TYPES.includes(t)) return "traditional";
   if (lowerTags.includes("kebaya") || lowerTags.includes("kaftan")) {
     return "traditional";
@@ -70,6 +65,12 @@ export default async function ShopPage({
     brand?: string;
     size?: string;
     style?: string;
+    intent?: string;
+    start?: string;
+    end?: string;
+    fitStart?: string;
+    fitEnd?: string;
+    fitSlot?: string;
   }>;
 }) {
   const params = await searchParams;
@@ -106,18 +107,33 @@ export default async function ShopPage({
           `,
           )
           .in("item_sku", skus)
-          .in("orders.status", ["Ordered", "In Shipping", "Active"])
+          .not("orders.status", "in", '("Cancelled", "Draft")')
           .gte("orders.return_date", addDaysISO(todayISO, -30))
       : { data: [] };
 
   const busyThisWeek = new Set<string>();
+  const blockedIntervalsMap: Record<
+    string,
+    Array<{ start: string; end: string }>
+  > = {};
   for (const b of conflicting || []) {
-    const order = (b as any).orders;
-    if (!order?.pickup_date || !order.return_date) continue;
+    const order = b.orders as {
+      pickup_date?: string | null;
+      return_date?: string | null;
+    } | null;
+    if (!order?.pickup_date || !order?.return_date) continue;
 
     const buffer = bufferMap[b.item_sku] ?? 2;
     const windowStart = order.pickup_date;
     const windowEnd = addDaysISO(order.return_date, buffer);
+
+    if (!blockedIntervalsMap[b.item_sku]) {
+      blockedIntervalsMap[b.item_sku] = [];
+    }
+    blockedIntervalsMap[b.item_sku].push({
+      start: windowStart,
+      end: windowEnd,
+    });
 
     if (windowStart <= weekAheadISO && windowEnd >= todayISO) {
       busyThisWeek.add(b.item_sku);
@@ -132,7 +148,8 @@ export default async function ShopPage({
       .map((im: any) => im.image_url);
 
     const tags: string[] = i.tags || [];
-    const category = deriveStoreCategory(i.types?.name, tags);
+    const catRel = i.categories as { name?: string | null } | null;
+    const category = deriveStoreCategory(i.types?.name, catRel?.name, tags);
 
     const sizeBucket = deriveSizeBucket({
       size: i.size,
@@ -155,6 +172,7 @@ export default async function ShopPage({
       dateAdded: i.date_added,
       category,
       availableThisWeek: !busyThisWeek.has(i.sku),
+      blockedIntervals: blockedIntervalsMap[i.sku] || [],
     };
   });
 
@@ -193,6 +211,12 @@ export default async function ShopPage({
         brand: params.brand || "",
         size: params.size || "",
         style: params.style || "",
+        intent: params.intent || "",
+        start: params.start || "",
+        end: params.end || "",
+        fitStart: params.fitStart || "",
+        fitEnd: params.fitEnd || "",
+        fitSlot: params.fitSlot || "",
       }}
     />
   );

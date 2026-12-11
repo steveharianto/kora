@@ -63,6 +63,9 @@ interface Accessory {
 }
 
 import type { DeliveryLeadTime as LeadTime } from "@/lib/shipping";
+import type { FittingDisplaySettings } from "@/lib/cache/storefront";
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const SIZE_LABELS: Array<[string, string]> = [
   ["bust", "Bust"],
@@ -81,19 +84,54 @@ export default function ProductDetail({
   relatedItems,
   accessories,
   deliveryLeadTimes,
+  fittingSettings,
 }: {
   item: Item;
   relatedItems: RelatedItem[];
   accessories: Accessory[];
   deliveryLeadTimes: LeadTime[];
+  fittingSettings: FittingDisplaySettings;
 }) {
   const [activeTab, setActiveTab] = useState<TabKey>("size");
   const [activeImg, setActiveImg] = useState(0);
   const [availOpen, setAvailOpen] = useState(false);
   const [fitOpen, setFitOpen] = useState(false);
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
+  const [initialRentRange, setInitialRentRange] = useState<{
+    start: string;
+    end: string;
+  } | null>(null);
+  const [initialFitting, setInitialFitting] = useState<{
+    date?: string;
+    slot?: string;
+  }>({});
   const [toast, setToast] = useState<CartToastPayload | null>(null);
   const toastSeq = useRef(0);
+
+  const openAvailability = () => {
+    const sp = new URLSearchParams(window.location.search);
+    const start = sp.get("start") || "";
+    const end = sp.get("end") || "";
+    if (ISO_DATE_RE.test(start) && ISO_DATE_RE.test(end)) {
+      setInitialRentRange(
+        start <= end ? { start, end } : { start: end, end: start },
+      );
+    } else {
+      setInitialRentRange(null);
+    }
+    setAvailOpen(true);
+  };
+
+  const openFitting = () => {
+    const sp = new URLSearchParams(window.location.search);
+    const fitDate = sp.get("fitDate") || "";
+    const fitSlot = sp.get("fitSlot") || "";
+    setInitialFitting({
+      date: ISO_DATE_RE.test(fitDate) ? fitDate : undefined,
+      slot: fitSlot || undefined,
+    });
+    setFitOpen(true);
+  };
 
   const sizeBucket = deriveSizeBucket({
     size: item.size,
@@ -140,7 +178,6 @@ export default function ProductDetail({
         addOnPrice: item.addOnPrice,
       };
       next.push(line);
-      writeRentalCart(next);
       const toastItems: CartToastItem[] = [
         {
           sku: line.sku,
@@ -153,6 +190,28 @@ export default function ProductDetail({
       for (const accSku of payload.accessories) {
         const acc = accessories.find((a) => a.sku === accSku);
         if (!acc) continue;
+        const alreadyInCart = next.some(
+          (x) =>
+            x.sku === acc.sku &&
+            x.eventStart === payload.eventStart &&
+            x.eventEnd === payload.eventEnd,
+        );
+        if (!alreadyInCart) {
+          next.push({
+            sku: acc.sku,
+            name: acc.name,
+            price: acc.rentalPrice,
+            addOnPrice: acc.addOnPrice,
+            eventDays: payload.eventDays,
+            image: acc.image,
+            rentalStart: payload.rentalStart,
+            rentalEnd: payload.rentalEnd,
+            eventStart: payload.eventStart,
+            eventEnd: payload.eventEnd,
+            postalCode: payload.postalCode,
+            accessories: [],
+          });
+        }
         toastItems.push({
           sku: acc.sku,
           name: acc.name,
@@ -166,6 +225,7 @@ export default function ProductDetail({
               : "Accessory",
         });
       }
+      writeRentalCart(next);
       setToast({
         id: ++toastSeq.current,
         title: "Added to Rental Cart",
@@ -185,23 +245,28 @@ export default function ProductDetail({
     date: string;
     slot: string;
     sku: string;
-  }) => {
+  }): string | null => {
     try {
       const sessions = readFittingCart();
       const existing = sessions.find(
         (s) => s.date === payload.date && s.slot === payload.slot,
       );
+      const maxPerSession = fittingSettings.maxDressesPerSession || 3;
       const isAfterHours = isAfterHoursSlot(payload.date, payload.slot);
-      const fee = isAfterHours ? 100000 : 0;
+      const fee = isAfterHours ? fittingSettings.afterHoursFee : 0;
       if (existing) {
-        if (!existing.items.find((i) => i.sku === payload.sku)) {
-          existing.items.push({
-            sku: item.sku,
-            name: item.name,
-            price: item.rentalPrice,
-            image: item.images[0] || null,
-          });
+        if (existing.items.some((i) => i.sku === payload.sku)) {
+          return "This piece is already in that fitting session.";
         }
+        if (existing.items.length >= maxPerSession) {
+          return `Maximum ${maxPerSession} pieces per fitting session. Pick another slot or remove a piece from your Fitting Cart.`;
+        }
+        existing.items.push({
+          sku: item.sku,
+          name: item.name,
+          price: item.rentalPrice,
+          image: item.images[0] || null,
+        });
       } else {
         sessions.push({
           date: payload.date,
@@ -233,13 +298,9 @@ export default function ProductDetail({
         title: "Added to Fitting Cart",
         items: toastItems,
       });
+      return null;
     } catch {
-      setToast({
-        id: ++toastSeq.current,
-        title: "Fitting Cart",
-        items: [],
-        error: "Could not save to fitting cart",
-      });
+      return "Could not save to fitting cart.";
     }
   };
 
@@ -300,7 +361,7 @@ export default function ProductDetail({
               {/* Mobile floating thumbnail strip — overlays the bottom
                   of the hero image instead of sitting below it. */}
               {item.images.length > 1 && (
-                <div className="sm:hidden absolute inset-x-0 bottom-0 z-10">
+                <div className="md:hidden absolute inset-x-0 bottom-0 z-10">
                   <div className="bg-gradient-to-t from-black/45 via-black/20 to-transparent pt-10 pb-3 px-3">
                     <div className="flex gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                       {item.images.map((url, i) => (
@@ -342,14 +403,14 @@ export default function ProductDetail({
             <div className="flex flex-wrap gap-3 mb-9">
               <button
                 type="button"
-                onClick={() => setAvailOpen(true)}
+                onClick={openAvailability}
                 className="px-6 py-3 bg-store-accent text-store-accent-fg text-[11px] tracking-[0.18em] uppercase font-medium hover:bg-store-accent-hover transition-colors cursor-pointer"
               >
                 See Availability
               </button>
               <button
                 type="button"
-                onClick={() => setFitOpen(true)}
+                onClick={openFitting}
                 className="px-6 py-3 border border-store-fg text-[11px] tracking-[0.18em] uppercase font-medium text-store-fg hover:bg-store-hover/50 transition-colors cursor-pointer"
               >
                 Book Fitting Session
@@ -441,7 +502,7 @@ export default function ProductDetail({
                     </li>
                   </ul>
                   <Link
-                    href="/how-to-rent"
+                    href="/terms"
                     className="inline-block mt-3 text-[11px] tracking-[0.18em] uppercase text-store-fg-muted underline underline-offset-4 hover:text-store-fg"
                   >
                     See Full Rental Terms
@@ -453,15 +514,19 @@ export default function ProductDetail({
                   <p>Want to try before you rent? Book an in-store fitting.</p>
                   <div>
                     <p className="text-store-fg mb-1">Normal Working Hours</p>
-                    <p>— Monday – Friday: 10 AM – 5 PM</p>
-                    <p>— Saturday: 10 AM – 1 PM</p>
+                    <p>— Monday – Friday: {fittingSettings.weekdayRegular}</p>
+                    <p>— Saturday: {fittingSettings.saturdayRegular}</p>
+                    {fittingSettings.sundayClosed && <p>— Sunday: Closed</p>}
                   </div>
                   <div>
                     <p className="text-store-fg mb-1">
-                      After Working Hours (+Rp100.000)
+                      After Working Hours (+
+                      {formatRupiah(fittingSettings.afterHoursFee)})
                     </p>
-                    <p>— Monday – Friday: 5 PM – 6 PM</p>
-                    <p>— Saturday: 1 PM – 3 PM</p>
+                    <p>
+                      — Monday – Friday: {fittingSettings.weekdayAfterHours}
+                    </p>
+                    <p>— Saturday: {fittingSettings.saturdayAfterHours}</p>
                   </div>
                   <p className="text-[12.5px] text-store-fg-muted pt-1">
                     *Warning: A fitting lets you try the dress on but it
@@ -522,6 +587,7 @@ export default function ProductDetail({
         addOnPrice={item.addOnPrice}
         accessories={accessories}
         deliveryLeadTimes={deliveryLeadTimes}
+        initialRange={initialRentRange}
         onAdded={(payload) => {
           addToRentalCart(payload);
           setAvailOpen(false);
@@ -531,9 +597,12 @@ export default function ProductDetail({
         isOpen={fitOpen}
         onClose={() => setFitOpen(false)}
         sku={item.sku}
+        initialDate={initialFitting.date}
+        initialSlot={initialFitting.slot}
         onAdded={(payload) => {
-          addToFittingCart(payload);
-          setFitOpen(false);
+          const err = addToFittingCart(payload);
+          if (!err) setFitOpen(false);
+          return err;
         }}
       />
       <SizeGuideModal

@@ -10,6 +10,10 @@
 import { unstable_cache } from "next/cache";
 import { createStaticClient } from "@/lib/supabase/static";
 import { resolveAddOnPrice } from "@/lib/pricing";
+import {
+  formatTime12,
+  normaliseOperatingHours,
+} from "@/lib/settings/businessInfo";
 
 /* ── Items ────────────────────────────────────────────────────────── */
 
@@ -33,6 +37,7 @@ export const getCachedShopRawItems = unstable_cache(
         buffer_override,
         measurements,
         brands ( name ),
+        categories ( name ),
         types ( name, default_buffer_days ),
         item_images ( image_url, display_order )
       `,
@@ -219,6 +224,107 @@ const ACCESSORY_TYPE_NAMES = new Set([
   "accessory",
 ]);
 
+export function isAccessoryClassification(
+  categoryName: string | null | undefined,
+  typeName: string | null | undefined,
+): boolean {
+  const cat = String(categoryName || "")
+    .trim()
+    .toLowerCase();
+  const type = String(typeName || "")
+    .trim()
+    .toLowerCase();
+  return cat === "accessory" || ACCESSORY_TYPE_NAMES.has(type);
+}
+
+export interface FittingDisplaySettings {
+  weekdayRegular: string;
+  weekdayAfterHours: string;
+  saturdayRegular: string;
+  saturdayAfterHours: string;
+  sundayClosed: boolean;
+  afterHoursFee: number;
+  maxDressesPerSession: number;
+}
+
+function formatTimeRange12(raw: unknown, fallback: string): string {
+  const str = typeof raw === "string" ? raw.trim() : "";
+  if (!str) return fallback;
+  const m = str.match(/^(\d{1,2}:\d{2})\s*[-–—]\s*(\d{1,2}:\d{2})$/);
+  if (!m) return str;
+  return `${formatTime12(m[1])} – ${formatTime12(m[2])}`;
+}
+
+export const getCachedFittingSettings = unstable_cache(
+  async (): Promise<FittingDisplaySettings> => {
+    const supabase = createStaticClient();
+    const { data } = await supabase
+      .from("app_settings")
+      .select("key, value")
+      .in("key", ["fittings", "business_info"]);
+
+    const byKey = new Map<string, Record<string, unknown>>();
+    for (const row of data || []) {
+      if (row.value && typeof row.value === "object") {
+        byKey.set(row.key, row.value as Record<string, unknown>);
+      }
+    }
+
+    const fittings = (byKey.get("fittings") || {}) as {
+      operating_hours?: {
+        weekday?: { regular?: string; after_hours?: string };
+        saturday?: { regular?: string; after_hours?: string };
+        sunday?: { closed?: boolean };
+      };
+      session_rules?: {
+        after_hours_fee?: number | string;
+        max_dresses_per_session?: number | string;
+      };
+    };
+    const op = fittings.operating_hours || {};
+    const rules = fittings.session_rules || {};
+    const bizHours = normaliseOperatingHours(
+      byKey.get("business_info")?.operating_hours,
+    );
+
+    const bizWeekdayRange = !bizHours.mon.closed
+      ? `${formatTime12(bizHours.mon.open)} – ${formatTime12(bizHours.mon.close)}`
+      : "10 AM – 5 PM";
+    const bizSatRange = !bizHours.sat.closed
+      ? `${formatTime12(bizHours.sat.open)} – ${formatTime12(bizHours.sat.close)}`
+      : "10 AM – 1 PM";
+
+    const parsedFee = Number(rules.after_hours_fee);
+    const afterHoursFee =
+      Number.isFinite(parsedFee) && parsedFee >= 0 ? parsedFee : 100000;
+
+    const parsedMax = Number(rules.max_dresses_per_session);
+    const maxDressesPerSession =
+      Number.isFinite(parsedMax) && parsedMax >= 1 ? Math.floor(parsedMax) : 3;
+
+    return {
+      weekdayRegular: formatTimeRange12(op.weekday?.regular, bizWeekdayRange),
+      weekdayAfterHours: formatTimeRange12(
+        op.weekday?.after_hours,
+        "5 PM – 6 PM",
+      ),
+      saturdayRegular: formatTimeRange12(op.saturday?.regular, bizSatRange),
+      saturdayAfterHours: formatTimeRange12(
+        op.saturday?.after_hours,
+        "1 PM – 3 PM",
+      ),
+      sundayClosed:
+        op.sunday?.closed !== undefined
+          ? Boolean(op.sunday.closed)
+          : bizHours.sun.closed,
+      afterHoursFee,
+      maxDressesPerSession,
+    };
+  },
+  ["fitting-display-settings"],
+  { revalidate: 300, tags: ["settings"] },
+);
+
 export interface ProductDetailLeadTime {
   prefix: string;
   region: string;
@@ -331,15 +437,12 @@ export const getCachedProductDetail = unstable_cache(
     });
 
     const accessories: ProductDetailAccessory[] = (accessoriesRes.data || [])
-      .filter((i: any) => {
-        const catName = String((i.categories as any)?.name || "")
-          .trim()
-          .toLowerCase();
-        const typeName = String((i.types as any)?.name || "")
-          .trim()
-          .toLowerCase();
-        return catName === "accessory" || ACCESSORY_TYPE_NAMES.has(typeName);
-      })
+      .filter((i: any) =>
+        isAccessoryClassification(
+          (i.categories as any)?.name,
+          (i.types as any)?.name,
+        ),
+      )
       .slice(0, 3)
       .map((i: any) => {
       const imgs = (i.item_images || []).sort(

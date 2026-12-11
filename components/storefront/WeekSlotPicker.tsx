@@ -13,6 +13,8 @@ interface Props {
   value: SlotSelection | null;
   onChange: (v: SlotSelection | null) => void;
   excludeFittingId?: string;
+  initialDate?: string;
+  initialSlot?: string;
 }
 
 const ALL_ROWS = [
@@ -126,17 +128,33 @@ export default function WeekSlotPicker({
   value,
   onChange,
   excludeFittingId,
+  initialDate,
+  initialSlot,
 }: Props) {
   const initialWeekStart = useMemo(() => getInitialWeekStart(), []);
   const todayStr = useMemo(() => toISO(new Date()), []);
 
-  const [weekStart, setWeekStart] = useState(initialWeekStart);
+  const validInitialDate =
+    initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate) && initialDate > todayStr
+      ? initialDate
+      : null;
+
+  const [weekStart, setWeekStart] = useState(() => {
+    if (!validInitialDate) return initialWeekStart;
+    const monday = startOfWeekMonday(validInitialDate);
+    return monday < initialWeekStart ? initialWeekStart : monday;
+  });
   const [grid, setGrid] = useState<WeekGrid>({});
   const [loading, setLoading] = useState(false);
 
-  // Mobile: single-day selection state. Defaults to the first day in the
-  // visible week that has bookable slots (falls back to Monday).
-  const [mobileDay, setMobileDay] = useState<string | null>(null);
+  // Mobile: single-day selection state. Defaults to initialDate if valid, or first day in
+  // the visible week that has bookable slots (falls back to Monday).
+  const [mobileDay, setMobileDay] = useState<string | null>(validInitialDate);
+  const didAutoSelectRef = useRef(false);
+  const onChangeRef = useRef(onChange);
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  }, [onChange]);
 
   // Mini month-calendar popover state.
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -192,6 +210,19 @@ export default function WeekSlotPicker({
       return;
     }
 
+    const tryAutoSelectInitial = (loadedGrid: WeekGrid) => {
+      if (didAutoSelectRef.current || !validInitialDate || !initialSlot) return;
+      const daySlots = loadedGrid[validInitialDate];
+      if (!daySlots) return;
+      didAutoSelectRef.current = true;
+      const match = daySlots.find(
+        (s) => s.slot === initialSlot && s.available,
+      );
+      if (match) {
+        onChangeRef.current({ date: validInitialDate, slot: match.slot });
+      }
+    };
+
     const activePrefetch = inFlightPrefetchRef.current;
     if (
       activePrefetch &&
@@ -200,7 +231,10 @@ export default function WeekSlotPicker({
     ) {
       setLoading(true);
       activePrefetch.promise.then(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          tryAutoSelectInitial(cacheRef.current);
+        }
       });
       return () => {
         cancelled = true;
@@ -217,6 +251,7 @@ export default function WeekSlotPicker({
           cacheRef.current = { ...cacheRef.current, ...firstWeek };
           setGrid({ ...cacheRef.current });
           setLoading(false);
+          tryAutoSelectInitial(cacheRef.current);
 
           if (!prefetchedRef.current) {
             prefetchedRef.current = true;
@@ -259,12 +294,13 @@ export default function WeekSlotPicker({
     }
 
     const capturedExclude = excludeFittingId;
-    getWeekSlots(weekStart, capturedExclude, CHUNK_DAYS)
+      getWeekSlots(weekStart, capturedExclude, CHUNK_DAYS)
       .then((chunk) => {
         if (cancelled || excludeIdRef.current !== capturedExclude) return;
         cacheRef.current = { ...cacheRef.current, ...chunk };
         setGrid({ ...cacheRef.current });
         setLoading(false);
+        tryAutoSelectInitial(cacheRef.current);
       })
       .catch(() => {
         if (!cancelled) setLoading(false);
@@ -273,7 +309,7 @@ export default function WeekSlotPicker({
     return () => {
       cancelled = true;
     };
-  }, [weekStart, weekDays, excludeFittingId]);
+  }, [weekStart, weekDays, excludeFittingId, validInitialDate, initialSlot]);
 
   // Re-pick mobile day whenever the week changes (or the current
   // selection isn't in the newly-shown week).

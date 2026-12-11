@@ -77,6 +77,77 @@ export async function getSkuAvailability(
   return { globallyBlocked: false, blockedIntervals };
 }
 
+/**
+ * Batch version of `getSkuAvailability` for checking a dress plus its
+ * suggested accessories in one round trip.
+ */
+export async function getSkusAvailability(
+  skus: string[],
+): Promise<Record<string, SkuAvailability>> {
+  const cleanSkus = Array.from(
+    new Set(
+      (skus || [])
+        .map((s) => String(s || "").trim().toUpperCase())
+        .filter(Boolean),
+    ),
+  );
+  if (cleanSkus.length === 0) return {};
+
+  const supabase = createStaticClient();
+  const { data: items } = await supabase
+    .from("items")
+    .select(
+      "sku, status, is_archived, buffer_override, types(default_buffer_days)",
+    )
+    .in("sku", cleanSkus);
+
+  const result: Record<string, SkuAvailability> = {};
+  for (const s of cleanSkus) {
+    result[s] = { globallyBlocked: true, blockedIntervals: [] };
+  }
+
+  const bufferMap = new Map<string, number>();
+  const availableSkus: string[] = [];
+
+  for (const item of items || []) {
+    if (item.is_archived || item.status !== "Available") continue;
+    const canonical = item.sku.toUpperCase();
+    const typesRel = item.types as { default_buffer_days?: number | null } | null;
+    const bufferDays = item.buffer_override ?? typesRel?.default_buffer_days ?? 2;
+    bufferMap.set(canonical, bufferDays);
+    availableSkus.push(item.sku);
+    result[canonical] = { globallyBlocked: false, blockedIntervals: [] };
+  }
+
+  if (availableSkus.length > 0) {
+    const maxBuffer = Math.max(...Array.from(bufferMap.values()), 2);
+    const fetchStart = addDays(todayJakartaISO(), -(maxBuffer + 60));
+
+    const { data: conflicts } = await supabase
+      .from("order_products")
+      .select("item_sku, orders!inner(id, pickup_date, return_date, status)")
+      .in("item_sku", availableSkus)
+      .not("orders.status", "in", '("Cancelled", "Draft")')
+      .gte("orders.return_date", fetchStart);
+
+    for (const c of conflicts || []) {
+      const o = c.orders as {
+        pickup_date?: string | null;
+        return_date?: string | null;
+      } | null;
+      if (!o?.pickup_date || !o?.return_date) continue;
+      const canonical = String(c.item_sku || "").toUpperCase();
+      const bufferDays = bufferMap.get(canonical) ?? 2;
+      result[canonical]?.blockedIntervals.push({
+        start: o.pickup_date,
+        end: addDays(o.return_date, bufferDays),
+      });
+    }
+  }
+
+  return result;
+}
+
 /* ── Availability map for a single SKU, one month ──────────────────── */
 
 /**
