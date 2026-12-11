@@ -1424,8 +1424,8 @@ export default function SettingsClient({
             </div>
           </div>
 
-          <div className="bg-card border border-line rounded-[10px] p-5 mb-4 max-w-2xl">
-            <h3 className="font-serif text-[18px] font-normal mb-1">
+          <div className="bg-card border border-line rounded-[10px] p-5">
+            <h3 className="font-serif text-[18px] font-normal mb-3">
               Shipping & return policy
             </h3>
             <textarea
