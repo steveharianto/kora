@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Eye, EyeOff } from "lucide-react";
 import { registerCustomer } from "@/app/actions/customerAuth";
 import { sanitizeRedirect } from "@/lib/auth/redirect";
+import { mergeGuestCartIntoCustomer } from "@/lib/storefront/cart";
 import CountryCodeSelect from "@/components/storefront/CountryCodeSelect";
 import { findCountryByIso2 } from "@/lib/countryCodes";
 
@@ -83,6 +84,10 @@ export default function RegisterForm({ redirectTo }: { redirectTo?: string }) {
       setError(res.error);
       setLoading(false);
       return;
+    }
+
+    if (res.customerId) {
+      mergeGuestCartIntoCustomer(res.customerId);
     }
 
     router.push(safeRedirect);

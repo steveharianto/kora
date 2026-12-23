@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { logoutCustomer } from "@/app/actions/customerAuth";
+import { setActiveCartScope } from "@/lib/storefront/cart";
 
 export default function AccountSidebar({ customerName }: { customerName: string }) {
   const pathname = usePathname();
@@ -13,6 +14,7 @@ export default function AccountSidebar({ customerName }: { customerName: string 
   const handleSignOut = async () => {
     setLoading(true);
     await logoutCustomer();
+    setActiveCartScope(null);
     router.push("/");
     router.refresh();
   };

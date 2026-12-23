@@ -1,6 +1,7 @@
 /* Storefront cart — pure localStorage module, no React. */
 
 import { resolveAddOnPrice } from "@/lib/pricing";
+import { readCustomerIdFromDocumentCookie } from "@/lib/auth/customerPreview";
 
 export interface RentalCartItem {
   sku: string;
@@ -45,25 +46,33 @@ export interface FittingSession {
   items: FittingCartItem[];
 }
 
-const RENTAL_KEY = "kora_rental_cart";
-const FITTING_KEY = "kora_fitting_cart";
+const LEGACY_RENTAL_KEY = "kora_rental_cart";
+const LEGACY_FITTING_KEY = "kora_fitting_cart";
+const GUEST_SCOPE = "guest";
 const EVENT = "kora-cart-updated";
 
-function safeParse<T>(raw: string | null, fallback: T): T {
-  if (!raw) return fallback;
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as T) : fallback;
-  } catch {
-    return fallback;
-  }
+function scopeForCustomer(customerId: string | null | undefined): string {
+  return customerId ? `user:${customerId}` : GUEST_SCOPE;
 }
 
-/* ── Rental cart ──────────────────────────────────────────────────── */
+function rentalKeyFor(scope: string): string {
+  return `${LEGACY_RENTAL_KEY}:${scope}`;
+}
 
-export function readRentalCart(): RentalCartItem[] {
-  if (typeof window === "undefined") return [];
-  const raw = safeParse<any[]>(localStorage.getItem(RENTAL_KEY), []);
+function fittingKeyFor(scope: string): string {
+  return `${LEGACY_FITTING_KEY}:${scope}`;
+}
+
+let activeScopeOverride: string | undefined;
+
+function resolveScope(explicitScope?: string): string {
+  if (explicitScope) return explicitScope;
+  if (activeScopeOverride !== undefined) return activeScopeOverride;
+  return scopeForCustomer(readCustomerIdFromDocumentCookie());
+}
+
+function parseRentalList(rawJson: string | null): RentalCartItem[] {
+  const raw = safeParse<any[]>(rawJson, []);
 
   return raw
     .filter(
@@ -76,12 +85,6 @@ export function readRentalCart(): RentalCartItem[] {
         typeof x.rentalEnd === "string",
     )
     .map((x) => {
-      /*
-       * addOnPrice coercion:
-       *   • Valid (number, >= 0) → use as-is (including 0 for free extra days).
-       *   • Missing / legacy / invalid → fall back to the tiered default for
-       *     `price` via `resolveAddOnPrice`, matching the server-side rule.
-       */
       const price = typeof x.price === "number" ? x.price : 0;
       const addOnPrice = resolveAddOnPrice(x.addOnPrice, price);
 
@@ -90,7 +93,6 @@ export function readRentalCart(): RentalCartItem[] {
         name: x.name || "",
         price,
         addOnPrice,
-        // Backward-compat: older cart entries have no eventDays — treat as 1.
         eventDays:
           typeof x.eventDays === "number" && x.eventDays >= 1 ? x.eventDays : 1,
         image: x.image ?? null,
@@ -105,52 +107,8 @@ export function readRentalCart(): RentalCartItem[] {
     }) as RentalCartItem[];
 }
 
-export function writeRentalCart(items: RentalCartItem[]) {
-  localStorage.setItem(RENTAL_KEY, JSON.stringify(items));
-  window.dispatchEvent(new Event(EVENT));
-}
-
-export function countRentalCart(): number {
-  return readRentalCart().length;
-}
-
-/**
- * Line-item total for a rental line.
- *
- *   Day 1              → price
- *   Each extra day     → + addOnPrice
- *
- *   total = price + addOnPrice × (days − 1)
- *
- * Worked examples (base = 1.700.000, add-on = 400.000):
- *   1 day  → 1.700.000
- *   2 days → 1.700.000 + 400.000 × 1 = 2.100.000
- *   3 days → 1.700.000 + 400.000 × 2 = 2.500.000
- *
- * Edge cases:
- *   • addOnPrice = 0        → total = price (extra days free)
- *   • days = 0 or negative  → clamped to 1 by the `|| 1` guard and the
- *                             `Math.max(0, days - 1)` clamp on the
- *                             multiplier, so total = price
- *   • Legacy cart item with addOnPrice backfilled to `price`
- *                           → total = price × days (identical to the old
- *                             formula — no behaviour change)
- */
-export function rentalLineTotal(item: RentalCartItem): number {
-  const days = item.eventDays || 1;
-  return (item.price || 0) + (item.addOnPrice || 0) * Math.max(0, days - 1);
-}
-
-/** Sum of all line totals. */
-export function rentalCartSubtotal(items: RentalCartItem[]): number {
-  return items.reduce((s, i) => s + rentalLineTotal(i), 0);
-}
-
-/* ── Fitting cart ─────────────────────────────────────────────────── */
-
-export function readFittingCart(): FittingSession[] {
-  if (typeof window === "undefined") return [];
-  const raw = safeParse<any[]>(localStorage.getItem(FITTING_KEY), []);
+function parseFittingList(rawJson: string | null): FittingSession[] {
+  const raw = safeParse<any[]>(rawJson, []);
   return raw
     .filter(
       (x) =>
@@ -172,8 +130,164 @@ export function readFittingCart(): FittingSession[] {
     .filter((s) => s.items.length > 0) as FittingSession[];
 }
 
+function reconcileLegacyKeys(scope: string): boolean {
+  if (typeof window === "undefined") return false;
+  let changed = false;
+
+  const legacyRental = localStorage.getItem(LEGACY_RENTAL_KEY);
+  if (legacyRental !== null) {
+    if (scope !== GUEST_SCOPE && !localStorage.getItem(rentalKeyFor(scope))) {
+      localStorage.setItem(rentalKeyFor(scope), legacyRental);
+    }
+    localStorage.removeItem(LEGACY_RENTAL_KEY);
+    changed = true;
+  }
+
+  const legacyFitting = localStorage.getItem(LEGACY_FITTING_KEY);
+  if (legacyFitting !== null) {
+    if (scope !== GUEST_SCOPE && !localStorage.getItem(fittingKeyFor(scope))) {
+      localStorage.setItem(fittingKeyFor(scope), legacyFitting);
+    }
+    localStorage.removeItem(LEGACY_FITTING_KEY);
+    changed = true;
+  }
+
+  return changed;
+}
+
+export function setActiveCartScope(customerId: string | null) {
+  const nextScope = scopeForCustomer(customerId);
+  const prevScope = activeScopeOverride;
+  activeScopeOverride = nextScope;
+
+  const legacyChanged = reconcileLegacyKeys(nextScope);
+  if (
+    typeof window !== "undefined" &&
+    (prevScope !== nextScope || legacyChanged)
+  ) {
+    window.dispatchEvent(new Event(EVENT));
+  }
+}
+
+export function mergeGuestCartIntoCustomer(customerId: string) {
+  if (typeof window === "undefined" || !customerId) return;
+
+  const userScope = scopeForCustomer(customerId);
+  reconcileLegacyKeys(userScope);
+
+  const guestRental = readRentalCart(GUEST_SCOPE);
+  if (guestRental.length > 0) {
+    const userRental = readRentalCart(userScope);
+    const mergedRental = [...userRental];
+    for (const g of guestRental) {
+      const exists = mergedRental.some(
+        (u) =>
+          u.sku === g.sku &&
+          u.eventStart === g.eventStart &&
+          u.eventEnd === g.eventEnd,
+      );
+      if (!exists) mergedRental.push(g);
+    }
+    localStorage.setItem(rentalKeyFor(userScope), JSON.stringify(mergedRental));
+    localStorage.removeItem(rentalKeyFor(GUEST_SCOPE));
+  }
+
+  const guestFitting = readFittingCart(GUEST_SCOPE);
+  if (guestFitting.length > 0) {
+    const userFitting = readFittingCart(userScope);
+    const mergedFitting = userFitting.map((s) => ({
+      ...s,
+      items: [...s.items],
+    }));
+
+    for (const gs of guestFitting) {
+      const existing = mergedFitting.find(
+        (us) => us.date === gs.date && us.slot === gs.slot,
+      );
+      if (existing) {
+        for (const item of gs.items) {
+          if (existing.items.length >= 3) break;
+          if (!existing.items.some((it) => it.sku === item.sku)) {
+            existing.items.push(item);
+          }
+        }
+      } else {
+        mergedFitting.push({
+          ...gs,
+          items: gs.items.slice(0, 3),
+        });
+      }
+    }
+    localStorage.setItem(
+      fittingKeyFor(userScope),
+      JSON.stringify(mergedFitting),
+    );
+    localStorage.removeItem(fittingKeyFor(GUEST_SCOPE));
+  }
+
+  activeScopeOverride = userScope;
+  window.dispatchEvent(new Event(EVENT));
+}
+
+function safeParse<T>(raw: string | null, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/* ── Rental cart ──────────────────────────────────────────────────── */
+
+export function readRentalCart(explicitScope?: string): RentalCartItem[] {
+  if (typeof window === "undefined") return [];
+  const scope = resolveScope(explicitScope);
+  if (!explicitScope) reconcileLegacyKeys(scope);
+  return parseRentalList(localStorage.getItem(rentalKeyFor(scope)));
+}
+
+export function writeRentalCart(items: RentalCartItem[]) {
+  const scope = resolveScope();
+  localStorage.setItem(rentalKeyFor(scope), JSON.stringify(items));
+  window.dispatchEvent(new Event(EVENT));
+}
+
+export function countRentalCart(): number {
+  return readRentalCart().length;
+}
+
+/**
+ * Line-item total for a rental line.
+ *
+ *   Day 1              → price
+ *   Each extra day     → + addOnPrice
+ *
+ *   total = price + addOnPrice × (days − 1)
+ */
+export function rentalLineTotal(item: RentalCartItem): number {
+  const days = item.eventDays || 1;
+  return (item.price || 0) + (item.addOnPrice || 0) * Math.max(0, days - 1);
+}
+
+/** Sum of all line totals. */
+export function rentalCartSubtotal(items: RentalCartItem[]): number {
+  return items.reduce((s, i) => s + rentalLineTotal(i), 0);
+}
+
+/* ── Fitting cart ─────────────────────────────────────────────────── */
+
+export function readFittingCart(explicitScope?: string): FittingSession[] {
+  if (typeof window === "undefined") return [];
+  const scope = resolveScope(explicitScope);
+  if (!explicitScope) reconcileLegacyKeys(scope);
+  return parseFittingList(localStorage.getItem(fittingKeyFor(scope)));
+}
+
 export function writeFittingCart(sessions: FittingSession[]) {
-  localStorage.setItem(FITTING_KEY, JSON.stringify(sessions));
+  const scope = resolveScope();
+  localStorage.setItem(fittingKeyFor(scope), JSON.stringify(sessions));
   window.dispatchEvent(new Event(EVENT));
 }
 

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Eye, EyeOff } from "lucide-react";
 import { loginCustomer } from "@/app/actions/customerAuth";
 import { sanitizeRedirect } from "@/lib/auth/redirect";
+import { mergeGuestCartIntoCustomer } from "@/lib/storefront/cart";
 
 export default function LoginForm({ redirectTo }: { redirectTo?: string }) {
   const router = useRouter();
@@ -31,6 +32,10 @@ export default function LoginForm({ redirectTo }: { redirectTo?: string }) {
       setError(res.error);
       setLoading(false);
       return;
+    }
+
+    if (res.customerId) {
+      mergeGuestCartIntoCustomer(res.customerId);
     }
 
     router.push(safeRedirect);

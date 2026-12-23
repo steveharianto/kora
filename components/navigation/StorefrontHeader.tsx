@@ -18,6 +18,7 @@ import {
 } from "@/components/icons";
 import { getCurrentCustomer } from "@/app/actions/customerAuth";
 import type { CustomerPreview } from "@/lib/auth/customerPreview";
+import { setActiveCartScope } from "@/lib/storefront/cart";
 
 const MOBILE_NAV: { label: string; href: string }[] = [
   { label: "Shop All", href: "/shop" },
@@ -31,8 +32,10 @@ const MOBILE_NAV: { label: string; href: string }[] = [
 
 export default function StorefrontHeader({
   customerPreview,
+  customerId,
 }: {
   customerPreview: CustomerPreview | null;
+  customerId?: string | null;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -42,6 +45,10 @@ export default function StorefrontHeader({
   const [openCart, setOpenCart] = useState<"rental" | "fitting" | null>(null);
   const [openKtpModal, setOpenKtpModal] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    setActiveCartScope(customerId ?? null);
+  }, [customerId]);
 
   useEffect(() => {
     setIsMenuOpen(false);

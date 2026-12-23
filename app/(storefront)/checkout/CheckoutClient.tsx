@@ -8,6 +8,7 @@ import {
   readRentalCart,
   rentalLineTotal,
   rentalCartSubtotal,
+  setActiveCartScope,
   type RentalCartItem,
 } from "@/lib/storefront/cart";
 import {
@@ -109,6 +110,7 @@ export default function CheckoutClient({
   const [promoError, setPromoError] = useState("");
 
   useEffect(() => {
+    setActiveCartScope(customer.id);
     const c = readRentalCart();
     setCart(c);
     if (c.length === 0) return;
@@ -132,7 +134,7 @@ export default function CheckoutClient({
       setEventStartDate(tomorrow);
       setEventDays(1);
     }
-  }, []);
+  }, [customer.id]);
 
   const selectedAddress = useMemo(
     () => addresses.find((a) => a.id === addressId) || null,

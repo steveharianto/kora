@@ -26,11 +26,28 @@ export default async function StorefrontLayout({
   const customerPreview = parseCustomerPreview(
     cookieStore.get(CUSTOMER_PREVIEW_COOKIE)?.value,
   );
+  let customerId: string | null = customerPreview?.id ?? null;
+  if (!customerId) {
+    const rawSession = cookieStore.get("kora_customer_session")?.value;
+    if (rawSession) {
+      try {
+        const parsed = JSON.parse(rawSession);
+        if (parsed && typeof parsed.id === "string" && parsed.id) {
+          customerId = parsed.id;
+        }
+      } catch {
+        /* ignore malformed cookie */
+      }
+    }
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F7F6F2] text-[#242A20] font-sans antialiased selection:bg-[#64765B] selection:text-white">
       <PageLoader />
-      <StorefrontHeader customerPreview={customerPreview} />
+      <StorefrontHeader
+        customerPreview={customerPreview}
+        customerId={customerId}
+      />
       <main className="flex-1">{children}</main>
       <StorefrontFooter />
     </div>

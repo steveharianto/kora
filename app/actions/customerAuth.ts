@@ -33,12 +33,13 @@ interface CookieWriter {
 
 function writePreviewCookie(
   cookieStore: CookieWriter,
+  id: string,
   firstName: string,
   lastName: string | null,
 ) {
   cookieStore.set(
     CUSTOMER_PREVIEW_COOKIE,
-    serializeCustomerPreview({ firstName, lastName }),
+    serializeCustomerPreview({ id, firstName, lastName }),
     {
       httpOnly: false,
       secure: process.env.NODE_ENV === "production",
@@ -97,9 +98,14 @@ export async function loginCustomer(formData: {
     path: "/",
     maxAge: SESSION_MAX_AGE,
   });
-  writePreviewCookie(cookieStore, customer.first_name, customer.last_name);
+  writePreviewCookie(
+    cookieStore,
+    customer.id,
+    customer.first_name,
+    customer.last_name,
+  );
 
-  return { success: true };
+  return { success: true, customerId: customer.id };
 }
 
 /* ── Register ────────────────────────────────────────────────────── */
@@ -165,11 +171,12 @@ export async function registerCustomer(formData: {
   });
   writePreviewCookie(
     cookieStore,
+    created.id,
     formData.firstName.trim(),
     formData.lastName?.trim() || null,
   );
 
-  return { success: true };
+  return { success: true, customerId: created.id };
 }
 
 /* ── Logout ──────────────────────────────────────────────────────── */
